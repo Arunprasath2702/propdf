@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.vite/
+eng.traineddata
+public/cmaps/
+public/standard_fonts/
+public/tesseract/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db

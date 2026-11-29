@@ -1,0 +1,29 @@
+{
+  "name": "pro-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "An original, open-source PDF viewer and editor providing Acrobat-style core functionality.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "node scripts/build.mjs",
+    "preview": "node scripts/app-server.mjs",
+    "app": "node scripts/launch-app.mjs",
+    "postinstall": "node scripts/copy-cmaps.mjs",
+    "test": "node scripts/test-core.mjs"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "^1.0.0",
+    "docx": "^9.16.1",
+    "jszip": "^3.10.2",
+    "pdf-lib": "^1.17.1",
+    "pdfjs-dist": "^6.5.438",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@rollup/plugin-commonjs": "^29.0.3",
+    "@rollup/plugin-node-resolve": "^16.0.3",
+    "rollup": "^3.29.5",
+    "vite": "^8.4.0"
+  }
+}

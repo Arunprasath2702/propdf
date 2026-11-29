@@ -1,0 +1,17 @@
+{
+  "name": "PRO PDF",
+  "short_name": "PRO PDF",
+  "description": "PDF viewer, annotator, form filler, and editor.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#171814",
+  "theme_color": "#24231c",
+  "icons": [
+    {
+      "src": "/app-icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
