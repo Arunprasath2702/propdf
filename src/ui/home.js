@@ -5,6 +5,16 @@ import { el, toast } from './dom.js';
 
 let activeCategory = 'all';
 let searchTerm = '';
+let mobileSection = 'home'; // 'home' | 'files' | 'convert' | 'tools'
+
+export function getMobileSection() {
+  return mobileSection;
+}
+
+export function setMobileSection(section) {
+  mobileSection = section || 'home';
+  if (state.activeView === 'home') renderHome();
+}
 
 function pickPdfAndRun(fn) {
   if (state.pdfLibDoc) {
@@ -350,10 +360,340 @@ export const TOOL_CATEGORIES = [
   }
 ];
 
+const SHORT_CAT_LABELS = {
+  create: 'Create',
+  view: 'View',
+  comment: 'Comment',
+  edit: 'Edit',
+  organize: 'Organize',
+  forms: 'Sign',
+  convert: 'Convert'
+};
+
+function renderMobileDocsList({ limit = null, emptyMessage = 'No open PDFs yet. Open a file or create a blank PDF.' } = {}) {
+  const docs = limit ? state.docs.slice(0, limit) : state.docs;
+  if (!docs.length) {
+    return el('div', { class: 'mobile-docs-empty' }, [
+      el('p', { class: 'modal-note', text: emptyMessage }),
+      el('div', { class: 'mobile-docs-empty-actions' }, [
+        el('button', {
+          type: 'button',
+          class: 'btn small primary',
+          text: 'Open PDF',
+          onclick: () => document.getElementById('file-input')?.click()
+        }),
+        el('button', {
+          type: 'button',
+          class: 'btn small',
+          text: 'Create Blank PDF',
+          onclick: () => A.newBlankPdfDialog()
+        })
+      ])
+    ]);
+  }
+  return el('div', { class: 'mobile-docs-list' }, docs.map(doc =>
+    el('div', {
+      class: `mobile-doc-card ${doc.id === state.activeDocId ? 'active' : ''}`,
+      role: 'button',
+      tabindex: '0',
+      onclick: () => A.switchDocTab(doc.id),
+      onkeydown: e => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          A.switchDocTab(doc.id);
+        }
+      }
+    }, [
+      el('div', { class: 'mobile-doc-thumb', text: 'PDF' }),
+      el('div', { class: 'mobile-doc-info' }, [
+        el('strong', { text: doc.fileName }),
+        el('div', { class: 'mobile-doc-meta', text: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${Math.max(1, Math.round(doc.fileSize / 1024))} KB` }),
+        el('div', {
+          class: 'mobile-doc-status',
+          text: doc.isDirty ? 'Unsaved edits' : (doc.id === state.activeDocId ? 'Active document' : 'Ready')
+        })
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'icon-btn mobile-doc-close',
+        title: `Close ${doc.fileName}`,
+        'aria-label': `Close ${doc.fileName}`,
+        text: '×',
+        onclick: e => { e.stopPropagation(); A.closeDocTab(doc.id); }
+      })
+    ])
+  ));
+}
+
+function renderMobileToolCard(tool, accent) {
+  return el('button', {
+    type: 'button',
+    class: 'tool-card mobile-tool-card',
+    onclick: () => tool.run()
+  }, [
+    el('span', {
+      class: 'tool-card-icon',
+      style: { borderColor: `${accent}55`, background: `${accent}22` },
+      text: tool.icon
+    }),
+    el('span', { class: 'tool-card-body' }, [
+      el('strong', { text: tool.name }),
+      el('span', { class: 'tool-card-desc', text: tool.desc })
+    ])
+  ]);
+}
+
+function renderMobileHome(container) {
+  const shell = el('div', { class: 'mobile-shell' });
+
+  const renderSearchBar = (placeholder = 'Search PDFs, tools, or OCR text…') => {
+    const input = el('input', {
+      id: 'mobile-home-search',
+      class: 'mobile-search-input',
+      type: 'search',
+      autocomplete: 'off',
+      'aria-label': 'Search tools or open documents',
+      placeholder,
+      value: searchTerm
+    });
+    const bar = el('div', { class: 'mobile-search-bar' }, [
+      el('span', { class: 'mobile-search-icon', 'aria-hidden': 'true', text: '🔍' }),
+      input,
+      el('button', {
+        type: 'button',
+        class: 'icon-btn mobile-ocr-shortcut',
+        title: 'Image Text Editor (OCR)',
+        'aria-label': 'Open Image Text Editor OCR',
+        text: '🔤',
+        onclick: () => A.imageTextEditorDialog()
+      })
+    ]);
+    return { bar, input };
+  };
+
+  if (mobileSection === 'home') {
+    const { bar, input } = renderSearchBar();
+    shell.appendChild(bar);
+
+    const quickGrid = el('section', { class: 'mobile-quick-grid', 'aria-label': 'Quick actions' }, [
+      el('button', {
+        type: 'button',
+        class: 'mobile-quick-card featured',
+        onclick: () => A.imageToPdfDialog()
+      }, [
+        el('div', { class: 'mobile-quick-top' }, [
+          el('span', { class: 'mobile-quick-icon primary', text: '🖼' }),
+          el('span', { class: 'mobile-quick-arrow', text: '→' })
+        ]),
+        el('strong', { text: 'Image to PDF' }),
+        el('small', { text: 'Photos & scans' })
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'mobile-quick-card',
+        onclick: () => document.getElementById('file-input')?.click()
+      }, [
+        el('div', { class: 'mobile-quick-top' }, [
+          el('span', { class: 'mobile-quick-icon', text: '📂' }),
+          el('span', { class: 'mobile-quick-arrow', text: '→' })
+        ]),
+        el('strong', { text: 'Open Files' }),
+        el('small', { text: 'Pick PDF or .docx' })
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'mobile-quick-card',
+        onclick: () => A.wordToPdfDialog()
+      }, [
+        el('div', { class: 'mobile-quick-top' }, [
+          el('span', { class: 'mobile-quick-icon', text: '📘' }),
+          el('span', { class: 'mobile-quick-arrow', text: '→' })
+        ]),
+        el('strong', { text: 'Word to PDF' }),
+        el('small', { text: 'Instant convert' })
+      ]),
+      el('button', {
+        type: 'button',
+        class: 'mobile-quick-card',
+        onclick: () => A.imageTextEditorDialog()
+      }, [
+        el('div', { class: 'mobile-quick-top' }, [
+          el('span', { class: 'mobile-quick-icon', text: 'Tt' }),
+          el('span', { class: 'mobile-quick-badge', text: 'OCR' })
+        ]),
+        el('strong', { text: 'Edit Image Text' }),
+        el('small', { text: 'Recognize & edit' })
+      ])
+    ]);
+    shell.appendChild(quickGrid);
+
+    const pills = el('div', { class: 'home-cat-pills mobile-pills', role: 'tablist', 'aria-label': 'Tool categories' }, [
+      el('button', {
+        type: 'button',
+        class: `btn small ${activeCategory === 'all' ? 'accent' : ''}`,
+        text: 'All',
+        onclick: () => { activeCategory = 'all'; renderHome(); }
+      }),
+      ...TOOL_CATEGORIES.map(cat => el('button', {
+        type: 'button',
+        class: `btn small ${activeCategory === cat.id ? 'accent' : ''}`,
+        text: SHORT_CAT_LABELS[cat.id] || cat.title,
+        onclick: () => { activeCategory = cat.id; renderHome(); }
+      }))
+    ]);
+    shell.appendChild(pills);
+
+    const filteredHost = el('div', { class: 'mobile-filtered-tools' });
+    const docsSection = el('section', { class: 'mobile-docs-section' }, [
+      el('div', { class: 'mobile-section-head' }, [
+        el('h2', { text: 'Open Documents' }),
+        el('button', {
+          type: 'button',
+          class: 'mobile-see-all',
+          text: state.docs.length ? `See All (${state.docs.length})` : 'Files',
+          onclick: () => emitEvent('mobile-section-request', 'files')
+        })
+      ]),
+      renderMobileDocsList({ limit: 3 })
+    ]);
+
+    const updateFiltered = () => {
+      const q = searchTerm.trim();
+      const showTools = activeCategory !== 'all' || q.length > 0;
+      filteredHost.innerHTML = '';
+      if (!showTools) {
+        filteredHost.classList.add('hidden');
+        docsSection.classList.remove('hidden');
+        return;
+      }
+      docsSection.classList.add('hidden');
+      filteredHost.classList.remove('hidden');
+      renderSectionsGrid(filteredHost, { compact: true });
+    };
+
+    input.addEventListener('input', () => {
+      searchTerm = input.value;
+      updateFiltered();
+    });
+
+    shell.append(docsSection, filteredHost);
+    if (activeCategory === 'all' && !searchTerm.trim()) {
+      shell.appendChild(el('button', {
+        type: 'button',
+        class: 'btn mobile-all-tools-btn',
+        text: 'Browse All Categorized Tools →',
+        onclick: () => emitEvent('mobile-section-request', 'tools')
+      }));
+    }
+    updateFiltered();
+    container.appendChild(shell);
+    return;
+  }
+
+  if (mobileSection === 'files') {
+    shell.appendChild(el('section', { class: 'mobile-docs-section' }, [
+      el('div', { class: 'mobile-section-head' }, [
+        el('h2', { text: 'Documents & Files' }),
+        el('button', {
+          type: 'button',
+          class: 'btn small primary',
+          text: '+ Open',
+          onclick: () => document.getElementById('file-input')?.click()
+        })
+      ]),
+      renderMobileDocsList()
+    ]));
+
+    const fileOps = [
+      ...TOOL_CATEGORIES[0].tools,
+      TOOL_CATEGORIES[3].tools[6], // Split PDF
+      TOOL_CATEGORIES[5].tools[4], // Save PDF
+      TOOL_CATEGORIES[5].tools[5]  // Save As PDF
+    ].filter(Boolean);
+
+    shell.appendChild(el('section', { class: 'home-section mobile-compact-section' }, [
+      el('div', { class: 'home-section-head' }, [
+        el('h2', { text: 'File Actions' }),
+        el('span', { class: 'home-badge', text: `${fileOps.length} tools` })
+      ]),
+      el('div', { class: 'home-grid compact-2col' }, fileOps.map(t => renderMobileToolCard(t, '#b4ac54')))
+    ]));
+    container.appendChild(shell);
+    return;
+  }
+
+  if (mobileSection === 'convert') {
+    const convertCat = TOOL_CATEGORIES.find(c => c.id === 'convert');
+    const ocrTool = TOOL_CATEGORIES.find(c => c.id === 'edit')?.tools.find(t => t.name.includes('OCR'));
+    const imgToPdf = TOOL_CATEGORIES[0].tools.find(t => t.name === 'Image to PDF');
+    const convertTools = [
+      ...(convertCat?.tools.slice(0, 4) || []),
+      imgToPdf,
+      ocrTool
+    ].filter(Boolean);
+
+    shell.appendChild(el('section', { class: 'home-section mobile-compact-section' }, [
+      el('div', { class: 'home-section-head' }, [
+        el('div', {}, [
+          el('h2', { text: 'Convert & OCR' }),
+          el('p', { class: 'home-section-sub', text: 'Word (.docx), PDF, scanned text, and images' })
+        ]),
+        el('span', { class: 'home-badge', text: `${convertTools.length} tools` })
+      ]),
+      el('div', { class: 'home-grid compact-2col' }, convertTools.map(t => renderMobileToolCard(t, '#e4bd9d')))
+    ]));
+    container.appendChild(shell);
+    return;
+  }
+
+  // mobileSection === 'tools'
+  if (state.docs.length) {
+    shell.appendChild(el('button', {
+      type: 'button',
+      class: 'btn primary mobile-resume-btn',
+      text: `Resume ${state.fileName || 'Active PDF'} →`,
+      onclick: () => A.showWorkspace()
+    }));
+  }
+
+  const { bar, input } = renderSearchBar('Filter all tools…');
+  shell.appendChild(bar);
+
+  const pills = el('div', { class: 'home-cat-pills mobile-pills', role: 'tablist', 'aria-label': 'Tool categories' }, [
+    el('button', {
+      type: 'button',
+      class: `btn small ${activeCategory === 'all' ? 'accent' : ''}`,
+      text: 'All',
+      onclick: () => { activeCategory = 'all'; renderHome(); }
+    }),
+    ...TOOL_CATEGORIES.map(cat => el('button', {
+      type: 'button',
+      class: `btn small ${activeCategory === cat.id ? 'accent' : ''}`,
+      text: SHORT_CAT_LABELS[cat.id] || cat.title,
+      onclick: () => { activeCategory = cat.id; renderHome(); }
+    }))
+  ]);
+  shell.appendChild(pills);
+
+  const sectionsHost = el('div', { class: 'home-sections' });
+  input.addEventListener('input', () => {
+    searchTerm = input.value;
+    renderSectionsGrid(sectionsHost, { compact: true });
+  });
+  shell.appendChild(sectionsHost);
+  renderSectionsGrid(sectionsHost, { compact: true });
+  container.appendChild(shell);
+}
+
 export function renderHome() {
   const container = document.getElementById('home-view');
   if (!container) return;
   container.innerHTML = '';
+
+  if (window.matchMedia('(max-width: 1023px)').matches) {
+    renderMobileHome(container);
+    return;
+  }
 
   const hero = el('section', { class: 'home-hero' }, [
     el('div', { class: 'home-hero-top' }, [
@@ -453,7 +793,7 @@ export function renderHome() {
   renderSectionsGrid(sectionsHost);
 }
 
-function renderSectionsGrid(host) {
+function renderSectionsGrid(host, { compact = false } = {}) {
   host.innerHTML = '';
   const needle = searchTerm.trim().toLowerCase();
   let visibleSections = 0;
@@ -470,17 +810,18 @@ function renderSectionsGrid(host) {
     if (!tools.length) continue;
 
     visibleSections++;
-    const section = el('section', { class: 'home-section' }, [
+    const section = el('section', { class: `home-section ${compact ? 'mobile-compact-section' : ''}` }, [
       el('div', { class: 'home-section-head' }, [
         el('div', {}, [
           el('h2', { text: cat.title }),
-          el('p', { class: 'home-section-sub', text: cat.subtitle })
+          compact ? null : el('p', { class: 'home-section-sub', text: cat.subtitle })
         ]),
         el('span', { class: 'home-badge', text: `${tools.length} tool${tools.length === 1 ? '' : 's'}` })
       ]),
-      el('div', { class: 'home-grid' }, tools.map(tool =>
+      el('div', { class: `home-grid ${compact ? 'compact-2col' : ''}` }, tools.map(tool =>
         el('button', {
-          class: 'tool-card',
+          type: 'button',
+          class: `tool-card ${compact ? 'mobile-tool-card' : ''}`,
           onclick: () => tool.run()
         }, [
           el('span', {

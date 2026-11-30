@@ -9,7 +9,7 @@ import {
   renderSearchResults, renderComments, renderOutline, renderProperties, renderFields
 } from './ui/panels.js';
 import { initRibbon, refreshRibbon } from './ui/ribbon.js';
-import { renderHome } from './ui/home.js';
+import { renderHome, setMobileSection, getMobileSection } from './ui/home.js';
 import { toast, el } from './ui/dom.js';
 
 const $ = id => document.getElementById(id);
@@ -65,6 +65,31 @@ function closeMobileOverlays() {
   syncDrawerBackdrop();
 }
 
+function syncMobileNavChrome() {
+  const isHome = state.activeView === 'home';
+  document.body.dataset.view = state.activeView;
+  document.body.dataset.hasDoc = state.pdfLibDoc ? 'true' : 'false';
+
+  const sub = $('mobile-header-sub');
+  if (sub) {
+    if (isHome) {
+      const labels = { home: 'Home', files: 'Files', convert: 'Convert', tools: 'Tools' };
+      sub.textContent = labels[getMobileSection()] || 'Home';
+    } else {
+      const tabLabel = (state.toolbarTab || 'editor').replace(/^\w/, c => c.toUpperCase());
+      sub.textContent = tabLabel;
+    }
+  }
+
+  const activeNav = isHome ? getMobileSection() : '';
+  document.querySelectorAll('#mobile-bottom-nav .mobile-nav-item').forEach(btn => {
+    const active = btn.dataset.mobileNav === activeNav;
+    btn.classList.toggle('active', active);
+    if (active) btn.setAttribute('aria-current', 'page');
+    else btn.removeAttribute('aria-current');
+  });
+}
+
 function syncViewVisibility() {
   const isHome = state.activeView === 'home';
   $('home-view')?.classList.toggle('hidden', !isHome);
@@ -76,6 +101,7 @@ function syncViewVisibility() {
   });
   setMobileNavOpen(false);
   if (isHome) renderHome();
+  syncMobileNavChrome();
 }
 
 function renderDocTabs() {
@@ -147,17 +173,49 @@ function wireViewerControls() {
 
   $('btn-home')?.addEventListener('click', () => {
     closeMobileOverlays();
+    setMobileSection('home');
     A.showHome();
   });
   $('brand-home')?.addEventListener('click', () => {
     closeMobileOverlays();
+    setMobileSection('home');
     A.showHome();
   });
   $('brand-home')?.addEventListener('keydown', e => {
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       closeMobileOverlays();
+      setMobileSection('home');
       A.showHome();
+    }
+  });
+  $('btn-mobile-search')?.addEventListener('click', () => {
+    closeMobileOverlays();
+    if (state.activeView === 'workspace') {
+      document.querySelector('.side-tab[data-side="search"]')?.click();
+      setTimeout(() => $('search-input')?.focus(), 60);
+      return;
+    }
+    if (getMobileSection() !== 'home' && getMobileSection() !== 'tools') {
+      setMobileSection('tools');
+      syncMobileNavChrome();
+    }
+    setTimeout(() => {
+      const inp = $('mobile-home-search');
+      inp?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      inp?.focus();
+    }, 60);
+  });
+  $('mobile-bottom-nav')?.addEventListener('click', e => {
+    const btn = e.target.closest('.mobile-nav-item');
+    if (!btn) return;
+    const section = btn.dataset.mobileNav || 'home';
+    closeMobileOverlays();
+    setMobileSection(section);
+    if (state.activeView !== 'home') {
+      A.showHome();
+    } else {
+      syncMobileNavChrome();
     }
   });
   $('tabbar')?.addEventListener('click', e => {
@@ -165,6 +223,7 @@ function wireViewerControls() {
     if (!tab) return;
     if (state.activeView !== 'workspace') A.showWorkspace();
     setMobileNavOpen(false);
+    syncMobileNavChrome();
   });
 
   $('btn-save').addEventListener('click', () => A.saveDocument());
@@ -222,6 +281,8 @@ function wireViewerControls() {
         setSidebarCollapsed('right', false, false);
         syncDrawerBackdrop();
       }
+      if (state.activeView === 'home') renderHome();
+      syncMobileNavChrome();
     }
     clearTimeout(window.__resizeTimer);
     window.__resizeTimer = setTimeout(() => {
@@ -290,10 +351,15 @@ function wireEvents() {
     syncViewVisibility();
     renderDocTabs();
   });
-  on('ribbon-refresh', refreshRibbon);
+  on('ribbon-refresh', () => { refreshRibbon(); syncMobileNavChrome(); });
+  on('mobile-section-request', section => {
+    setMobileSection(section);
+    syncMobileNavChrome();
+  });
   on('docs-changed', () => {
     renderDocTabs();
     if (state.activeView === 'home') renderHome();
+    syncMobileNavChrome();
   });
   on('tool-request', tool => {
     setTool(tool);
@@ -327,6 +393,7 @@ function wireEvents() {
     if ('currentPage' in patch) $('page-number').value = String(state.currentPage || 1);
     $('btn-save').disabled = !state.pdfLibDoc;
     $('btn-save').textContent = state.isDirty ? 'Save •' : 'Save';
+    syncMobileNavChrome();
     if ('isDirty' in patch || 'pdfLibDoc' in patch) renderDocTabs();
     if ('zoom' in patch && $('zoom-select')) {
       const value = typeof state.zoom === 'number' ? String(state.zoom) : state.zoom;
