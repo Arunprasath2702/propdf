@@ -32,8 +32,11 @@ export function openModal({ title, body, confirmLabel = 'OK', cancelLabel = 'Can
   const root = document.getElementById('modal-root');
   root.innerHTML = '';
   const backdrop = el('div', { class: 'modal-backdrop' });
-  const modal = el('div', { class: 'modal' });
-  if (width) modal.style.width = width;
+  const modal = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' });
+  if (width) {
+    modal.dataset.customWidth = 'true';
+    modal.style.setProperty('--modal-custom-width', width);
+  }
   modal.appendChild(el('h3', { text: title }));
   const bodyEl = typeof body === 'string' ? el('div', { html: body }) : body;
   modal.appendChild(bodyEl);
@@ -68,7 +71,13 @@ export function openModal({ title, body, confirmLabel = 'OK', cancelLabel = 'Can
   actions.appendChild(confirmBtn);
   modal.appendChild(actions);
   backdrop.appendChild(modal);
-  backdrop.addEventListener('mousedown', e => { if (e.target === backdrop) cancel(); });
+  backdrop.addEventListener('pointerdown', e => { if (e.target === backdrop) cancel(); });
+  modal.addEventListener('focusin', e => {
+    const target = e.target;
+    if (target && /INPUT|SELECT|TEXTAREA/.test(target.tagName)) {
+      setTimeout(() => target.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 120);
+    }
+  });
   window.addEventListener('keydown', onEsc, true);
   root.appendChild(backdrop);
   const first = bodyEl.querySelector('input,select,textarea,button');

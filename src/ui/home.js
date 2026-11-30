@@ -420,6 +420,8 @@ export function renderHome() {
   const filterInput = el('input', {
     class: 'home-search',
     type: 'search',
+    autocomplete: 'off',
+    'aria-label': 'Filter PDF tools',
     placeholder: 'Filter tools (e.g. watermark, sign, split, crop…)',
     value: searchTerm
   });
@@ -430,11 +432,13 @@ export function renderHome() {
 
   const catPills = el('div', { class: 'home-cat-pills' }, [
     el('button', {
+      type: 'button',
       class: `btn small ${activeCategory === 'all' ? 'accent' : ''}`,
       text: 'All Tools',
       onclick: () => { activeCategory = 'all'; renderHome(); }
     }),
     ...TOOL_CATEGORIES.map(cat => el('button', {
+      type: 'button',
       class: `btn small ${activeCategory === cat.id ? 'accent' : ''}`,
       text: cat.title,
       onclick: () => { activeCategory = cat.id; renderHome(); }

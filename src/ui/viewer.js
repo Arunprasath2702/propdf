@@ -482,6 +482,20 @@ function startPan(e) {
   document.addEventListener('pointerup', up);
 }
 
+function clampContextMenuPos(menu, x, y) {
+  menu.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 210))}px`;
+  menu.style.top = `${Math.max(8, Math.min(y, window.innerHeight - 190))}px`;
+  menu.classList.remove('hidden');
+  setTimeout(() => {
+    const onOutside = ev => {
+      if (menu.contains(ev.target)) return;
+      document.removeEventListener('pointerdown', onOutside, true);
+      hideContextMenu();
+    };
+    document.addEventListener('pointerdown', onOutside, true);
+  }, 0);
+}
+
 function showTextSelectionContextMenu(x, y, pageNum) {
   const menu = document.getElementById('context-menu');
   if (!menu) return;
@@ -507,10 +521,7 @@ function showTextSelectionContextMenu(x, y, pageNum) {
     text: 'Strikethrough selection',
     onclick: () => { hideContextMenu(); markupBrowserSelection(Tool.STRIKEOUT, pageNum); }
   }));
-  menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - 160)}px`;
-  menu.classList.remove('hidden');
-  setTimeout(() => document.addEventListener('mousedown', hideContextMenu, { once: true }), 0);
+  clampContextMenuPos(menu, x, y);
 }
 
 export function markupBrowserSelection(type, fallbackPage = state.currentPage) {
@@ -574,10 +585,7 @@ function showAnnotationContextMenu(x, y, anno, pageNum) {
     text: 'Select tool',
     onclick: () => { hideContextMenu(); emitEvent('tool-request', Tool.SELECT); }
   }));
-  menu.style.left = `${Math.min(x, window.innerWidth - 200)}px`;
-  menu.style.top = `${Math.min(y, window.innerHeight - 140)}px`;
-  menu.classList.remove('hidden');
-  setTimeout(() => document.addEventListener('mousedown', hideContextMenu, { once: true }), 0);
+  clampContextMenuPos(menu, x, y);
 }
 
 export function hideContextMenu() {

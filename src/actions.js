@@ -733,7 +733,7 @@ export function createSignatureDialog() {
       let mode = 'draw';
       let penColor = '#111111';
 
-      const tabBar = el('div', { style: { display: 'flex', gap: '6px', marginBottom: '10px' } });
+      const tabBar = el('div', { class: 'sig-tabs' });
       const btnDraw = el('button', { class: 'btn small primary', type: 'button', text: 'Draw' });
       const btnType = el('button', { class: 'btn small', type: 'button', text: 'Type' });
       const btnUpload = el('button', { class: 'btn small', type: 'button', text: 'Upload image' });
@@ -774,15 +774,16 @@ export function createSignatureDialog() {
       });
       drawCanvas.addEventListener('pointerup', () => { drawingSig = false; });
 
-      const colorRow = el('div', { style: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '8px' } });
+      const colorRow = el('div', { class: 'sig-colors' });
       const clearBtn = el('button', {
         class: 'btn small', type: 'button', text: 'Clear',
         onclick: () => { dctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height); hasDrawn = false; }
       });
       ['#111111', '#1a4fd8', '#c62828'].forEach(c => {
         colorRow.appendChild(el('button', {
-          class: 'btn small', type: 'button',
-          style: { width: '24px', height: '24px', padding: '0', background: c, borderColor: '#666' },
+          class: 'btn small sig-swatch', type: 'button',
+          style: { background: c, borderColor: '#666' },
+          'aria-label': `Ink color ${c}`,
           title: c,
           onclick: () => { penColor = c; }
         }));
@@ -899,18 +900,7 @@ export function watermarkDialog() {
       const xPercent = el('input', { type: 'number', value: 50, min: 0, max: 100 });
       const yPercent = el('input', { type: 'number', value: 50, min: 0, max: 100 });
 
-      const grid = el('div', {
-        style: {
-          display: 'grid',
-          gridTemplateColumns: 'repeat(3, 1fr)',
-          gap: '4px',
-          width: '132px',
-          padding: '6px',
-          background: 'var(--panel-2)',
-          border: '1px solid var(--border)',
-          borderRadius: '6px'
-        }
-      });
+      const grid = el('div', { class: 'wm-grid' });
       const gridButtons = new Map();
 
       const previewBox = el('div', {
@@ -966,10 +956,10 @@ export function watermarkDialog() {
       for (const [val, label, px, py] of presets) {
         const btn = el('button', {
           type: 'button',
-          class: `btn small ${val === 'center' ? 'primary' : ''}`,
+          class: `btn small wm-grid-btn ${val === 'center' ? 'primary' : ''}`,
+          'aria-label': label,
           title: label,
           text: val === 'center' ? '●' : '·',
-          style: { padding: '4px 0', textAlign: 'center' },
           onclick: () => {
             position.value = val;
             xPercent.value = String(px);
@@ -998,13 +988,13 @@ export function watermarkDialog() {
 
       updatePreview();
 
-      const placementRow = el('div', { style: { display: 'flex', gap: '16px', alignItems: 'center', marginTop: '6px' } }, [
-        el('div', { style: { flex: '1' } }, [
+      const placementRow = el('div', { class: 'modal-split' }, [
+        el('div', { style: { flex: '1', width: '100%' } }, [
           el('label', { text: 'Position preset' }), position,
           el('label', { text: 'Quick placement grid' }), grid,
-          el('div', { style: { display: 'flex', gap: '8px', marginTop: '6px' } }, [
-            el('div', { style: { flex: '1' } }, [el('label', { text: 'Horizontal % (0–100)' }), xPercent]),
-            el('div', { style: { flex: '1' } }, [el('label', { text: 'Vertical % (0=top, 100=bottom)' }), yPercent])
+          el('div', { class: 'modal-grid-2', style: { marginTop: '6px' } }, [
+            el('div', {}, [el('label', { text: 'Horizontal % (0–100)' }), xPercent]),
+            el('div', {}, [el('label', { text: 'Vertical % (0=top, 100=bottom)' }), yPercent])
           ])
         ]),
         el('div', {}, [
@@ -1013,7 +1003,7 @@ export function watermarkDialog() {
         ])
       ]);
 
-      const styleGrid = el('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' } }, [
+      const styleGrid = el('div', { class: 'modal-grid-2' }, [
         el('div', {}, [el('label', { text: 'Color' }), color]),
         el('div', {}, [el('label', { text: 'Font size' }), fontSize]),
         el('div', {}, [el('label', { text: 'Opacity (0.05–1.0)' }), opacity]),
