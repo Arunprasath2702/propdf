@@ -191,8 +191,8 @@ export function refreshRibbon() {
   if (tab === 'convert') {
     r.appendChild(group('Export', [
       action('PDF to Word (.docx)', A.pdfToWordDialog, { primary: true }),
+      action('PDF to Image', A.pdfToImageDialog, { primary: true }),
       action('Text (.txt)', A.exportText),
-      action('Pages as images', A.exportPagesAsImages),
       action('Extract pages', A.extractPagesDialog)
     ]));
     r.appendChild(group('Import', [

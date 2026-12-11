@@ -11,6 +11,7 @@ import {
   fillFormFields, flattenForm, setMetadata, normalizeImageFileToBytes, PageSizes
 } from './core/pdfLibEditor.js';
 import { wordToPdfBytes, pdfToWordBytes } from './core/wordConverter.js';
+import { IMAGE_FORMATS, pdfPagesToImages, buildImagesZipBytes } from './core/pdfToImage.js';
 import {
   renderDocument, refreshOverlays, scrollToPage, deleteSelectedAnnotation, clearSelection
 } from './ui/viewer.js';
@@ -1154,40 +1155,261 @@ export async function exportText() {
   toast('Text exported');
 }
 
-export function exportPagesAsImages() {
-  if (!requireDoc()) return;
+function downloadFileBytes(bytes, fileName, mime = 'application/octet-stream') {
+  const blob = new Blob([bytes.slice()], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+export function pdfToImageDialog() {
+  let targetDoc = state.pdfjsDoc || null;
+  let targetName = state.fileName || 'document.pdf';
+  let previewRenderToken = 0;
+
   openModal({
-    title: 'Export pages as images',
+    title: 'PDF to Image',
+    width: '560px',
+    confirmLabel: 'Convert & Download',
     body: (() => {
-      const input = el('input', { type: 'text', value: String(state.currentPage), placeholder: 'e.g. 1-3, 5' });
-      const width = el('select', {}, [
+      const sourceLabel = el('p', {
+        class: 'modal-note',
+        text: targetDoc
+          ? `Active PDF: ${targetName} (${targetDoc.numPages} page${targetDoc.numPages === 1 ? '' : 's'})`
+          : 'Choose a PDF file to convert pages into PNG, JPG, or WebP images.'
+      });
+
+      const fileInput = el('input', { type: 'file', accept: 'application/pdf,.pdf', hidden: true });
+      const btnPickFile = el('button', {
+        type: 'button',
+        class: `btn small ${targetDoc ? '' : 'primary'}`,
+        text: targetDoc ? 'Choose another PDF…' : 'Choose PDF file…',
+        onclick: () => fileInput.click()
+      });
+
+      const pagePreset = el('select', {}, [
+        el('option', { value: 'all', text: 'All pages' }),
+        ...(targetDoc ? [el('option', { value: 'current', text: `Current page (${state.currentPage})` })] : []),
+        el('option', { value: 'custom', text: 'Custom page range' })
+      ]);
+      const rangeInput = el('input', {
+        type: 'text',
+        value: targetDoc ? `1-${targetDoc.numPages}` : '1',
+        placeholder: 'e.g. 1-3, 5'
+      });
+
+      const formatSelect = el('select', {}, Object.entries(IMAGE_FORMATS).map(([key, info]) =>
+        el('option', { value: key, text: info.label })
+      ));
+      const qualitySelect = el('select', {}, [
+        el('option', { value: '0.95', text: 'High quality (95%)' }),
+        el('option', { value: '0.85', text: 'Balanced (85%)', selected: true }),
+        el('option', { value: '0.70', text: 'Compact size (70%)' })
+      ]);
+      const qualityWrap = el('div', { class: 'hidden' }, [
+        el('label', { text: 'Image quality' }),
+        qualitySelect
+      ]);
+
+      const widthSelect = el('select', {}, [
         el('option', { value: '1200', text: 'Standard (1200 px wide)' }),
-        el('option', { value: '1800', text: 'High (1800 px wide)' }),
-        el('option', { value: '2400', text: 'Print (2400 px wide)' })
+        el('option', { value: '1800', text: 'High (1800 px wide)', selected: true }),
+        el('option', { value: '2400', text: 'Print (2400 px wide)' }),
+        el('option', { value: '3000', text: 'Ultra HD (3000 px wide)' })
       ]);
+
+      const bundleSelect = el('select', {}, [
+        el('option', { value: 'zip', text: 'ZIP archive (.zip) for multiple pages', selected: true }),
+        el('option', { value: 'individual', text: 'Download individual image files' })
+      ]);
+      const bundleWrap = el('div', {}, [
+        el('label', { text: 'Multi-page download' }),
+        bundleSelect
+      ]);
+
+      const previewBox = el('div', {
+        style: {
+          width: '132px',
+          minHeight: '164px',
+          background: 'var(--panel-2)',
+          border: '1px solid var(--border)',
+          borderRadius: '10px',
+          display: 'grid',
+          placeItems: 'center',
+          padding: '6px',
+          overflow: 'hidden',
+          flexShrink: '0'
+        }
+      });
+      const previewInfo = el('p', { class: 'modal-note', style: { marginTop: '6px' }, text: '' });
+      const statusEl = el('p', { class: 'modal-note', text: '' });
+
+      const syncFormatVisibility = () => {
+        qualityWrap.classList.toggle('hidden', formatSelect.value === 'png');
+      };
+
+      const updateSummaryAndPreview = async () => {
+        if (!targetDoc) {
+          previewBox.innerHTML = '';
+          previewBox.appendChild(el('span', { class: 'modal-note', text: 'No PDF' }));
+          previewInfo.textContent = '';
+          bundleWrap.classList.add('hidden');
+          return;
+        }
+        const pages = parsePageRanges(rangeInput.value, targetDoc.numPages);
+        bundleWrap.classList.toggle('hidden', pages.length <= 1);
+        const firstPage = pages[0] || 1;
+        const token = ++previewRenderToken;
+        try {
+          const { renderThumbnail } = await import('./core/pdfjsEngine.js');
+          const thumb = await renderThumbnail(targetDoc, firstPage, 180);
+          if (token !== previewRenderToken) return;
+          thumb.style.maxWidth = '100%';
+          thumb.style.height = 'auto';
+          thumb.style.borderRadius = '4px';
+          previewBox.innerHTML = '';
+          previewBox.appendChild(thumb);
+
+          const page = await targetDoc.getPage(firstPage);
+          const vp = page.getViewport({ scale: 1 });
+          const targetW = Number(widthSelect.value) || 1800;
+          const targetH = Math.round((targetW / Math.max(1, vp.width)) * vp.height);
+          const fmt = IMAGE_FORMATS[formatSelect.value] || IMAGE_FORMATS.png;
+          previewInfo.textContent = pages.length
+            ? `${pages.length} page${pages.length === 1 ? '' : 's'} · .${fmt.ext.toUpperCase()} · ~${targetW}×${targetH} px`
+            : 'Invalid page range';
+        } catch {
+          previewInfo.textContent = '';
+        }
+      };
+
+      pagePreset.addEventListener('change', () => {
+        if (!targetDoc) return;
+        if (pagePreset.value === 'all') rangeInput.value = `1-${targetDoc.numPages}`;
+        else if (pagePreset.value === 'current') rangeInput.value = String(state.currentPage || 1);
+        updateSummaryAndPreview();
+      });
+      rangeInput.addEventListener('input', () => {
+        pagePreset.value = 'custom';
+        updateSummaryAndPreview();
+      });
+      formatSelect.addEventListener('change', () => {
+        syncFormatVisibility();
+        updateSummaryAndPreview();
+      });
+      widthSelect.addEventListener('change', updateSummaryAndPreview);
+
+      fileInput.addEventListener('change', async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        try {
+          statusEl.textContent = `Loading ${file.name}…`;
+          const bytes = await fileToBytes(file);
+          const loaded = await loadPdfJs(bytes);
+          targetDoc = loaded;
+          targetName = file.name;
+          sourceLabel.textContent = `Selected PDF: ${targetName} (${loaded.numPages} page${loaded.numPages === 1 ? '' : 's'})`;
+          btnPickFile.textContent = 'Choose another PDF…';
+          btnPickFile.classList.remove('primary');
+          pagePreset.value = 'all';
+          rangeInput.value = loaded.numPages === 1 ? '1' : `1-${loaded.numPages}`;
+          statusEl.textContent = '';
+          await updateSummaryAndPreview();
+        } catch (err) {
+          statusEl.textContent = `Could not open PDF: ${err.message}`;
+        }
+      });
+
+      syncFormatVisibility();
+      updateSummaryAndPreview();
+
       const wrap = el('div', {}, [
-        el('p', { class: 'modal-note', text: 'Each selected page is downloaded as a PNG image.' }),
-        el('label', { text: `Pages (1-${state.numPages})` }), input,
-        el('label', { text: 'Resolution' }), width
+        sourceLabel,
+        el('div', { style: { marginBottom: '8px' } }, [fileInput, btnPickFile]),
+        el('div', { class: 'modal-split' }, [
+          el('div', { style: { flex: '1', width: '100%' } }, [
+            el('label', { text: 'Pages' }), pagePreset,
+            el('label', { text: 'Page range' }), rangeInput,
+            el('div', { class: 'modal-grid-2' }, [
+              el('div', {}, [el('label', { text: 'Format' }), formatSelect]),
+              el('div', {}, [el('label', { text: 'Resolution' }), widthSelect])
+            ]),
+            qualityWrap,
+            bundleWrap
+          ]),
+          el('div', {}, [
+            el('label', { text: 'Preview', style: { marginTop: '0' } }),
+            previewBox,
+            previewInfo
+          ])
+        ]),
+        statusEl
       ]);
-      wrap._input = input; wrap._width = width;
+
+      wrap._getConfig = () => ({
+        doc: targetDoc,
+        fileName: targetName,
+        range: rangeInput.value,
+        format: formatSelect.value,
+        quality: Number(qualitySelect.value) || 0.85,
+        maxWidth: Number(widthSelect.value) || 1800,
+        bundleZip: bundleSelect.value === 'zip',
+        setStatusMsg: msg => { statusEl.textContent = msg; }
+      });
       return wrap;
     })(),
-    confirmLabel: 'Export',
     onConfirm: async body => {
-      const pages = parsePageRanges(body._input.value, state.numPages);
-      if (!pages.length) { toast('Enter valid page numbers'); return false; }
-      const { renderThumbnail } = await import('./core/pdfjsEngine.js');
-      const maxWidth = Number(body._width.value) || 1400;
-      for (const n of pages) {
-        const canvas = await renderThumbnail(state.pdfjsDoc, n, maxWidth);
-        const a = el('a', { href: canvas.toDataURL('image/png'), download: `page-${n}.png` });
-        document.body.appendChild(a); a.click(); a.remove();
+      const cfg = body._getConfig();
+      if (!cfg.doc) {
+        toast('Choose a PDF file first');
+        return false;
       }
-      toast(`Exported ${pages.length} image(s)`);
+      const pages = parsePageRanges(cfg.range, cfg.doc.numPages);
+      if (!pages.length) {
+        toast('Enter valid page numbers');
+        return false;
+      }
+
+      try {
+        cfg.setStatusMsg(`Rendering page 1 of ${pages.length}…`);
+        const images = await pdfPagesToImages(cfg.doc, pages, {
+          maxWidth: cfg.maxWidth,
+          format: cfg.format,
+          quality: cfg.quality,
+          onProgress: (done, total) => cfg.setStatusMsg(`Rendering page ${done} of ${total}…`)
+        });
+
+        const baseName = cfg.fileName.replace(/\.pdf$/i, '') || 'document';
+        if (images.length > 1 && cfg.bundleZip) {
+          cfg.setStatusMsg('Packaging ZIP archive…');
+          const zipBytes = await buildImagesZipBytes(images, baseName);
+          downloadFileBytes(zipBytes, `${baseName}-images.zip`, 'application/zip');
+          toast(`Exported ${images.length} images in ${baseName}-images.zip`);
+        } else {
+          for (let i = 0; i < images.length; i++) {
+            const img = images[i];
+            downloadFileBytes(img.bytes, `${baseName}-page-${img.page}.${img.ext}`, img.mime);
+            if (i + 1 < images.length) await new Promise(r => setTimeout(r, 120));
+          }
+          toast(`Converted ${images.length} page${images.length === 1 ? '' : 's'} to ${images[0]?.ext.toUpperCase()}`);
+        }
+        setStatus(`Converted ${images.length} page(s) to image`);
+      } catch (err) {
+        console.error(err);
+        cfg.setStatusMsg(`Conversion failed: ${err.message}`);
+        toast(`PDF to Image failed: ${err.message}`);
+        return false;
+      }
     }
   });
 }
+
+export const exportPagesAsImages = pdfToImageDialog;
 
 export async function imageToPdfDialog() {
   openModal({

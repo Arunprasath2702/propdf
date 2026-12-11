@@ -13,6 +13,7 @@ import {
   getFormFields, fillFormFields, flattenForm, setMetadata
 } from '../src/core/pdfLibEditor.js';
 import { wordToPdfBytes, pdfToWordBytes } from '../src/core/wordConverter.js';
+import { pdfPagesToImages, buildImagesZipBytes } from '../src/core/pdfToImage.js';
 import {
   recognizeImageText, renderEditedImageToCanvas,
   createSearchablePdfFromEditedImage, sampleRegionColors
@@ -244,5 +245,41 @@ const searchablePdf = await createSearchablePdfFromEditedImage(new Uint8Array(ed
 const ocrPdfJs = await pdfjs.getDocument({ data: searchablePdf.slice(), useSystemFonts: true }).promise;
 const ocrPdfText = (await (await ocrPdfJs.getPage(1)).getTextContent()).items.map(i => i.str).join(' ');
 assert(ocrPdfText.includes('PAID 2026'), 'Image Text Editor produces searchable PDF with edited text');
+
+// PDF to Image conversion (PNG, JPG, and ZIP packaging)
+const sampleImgPdfBytes = await createSamplePdfBytes();
+const sampleImgPdfJs = await pdfjs.getDocument({ data: sampleImgPdfBytes.slice(), useSystemFonts: true }).promise;
+const pngImages = await pdfPagesToImages(sampleImgPdfJs, [1, 2], {
+  maxWidth: 600,
+  format: 'png',
+  createCanvas: (w, h) => createCanvas(w, h)
+});
+assert(
+  pngImages.length === 2 &&
+  pngImages[0].width === 600 &&
+  pngImages[0].bytes[0] === 0x89 && pngImages[0].bytes[1] === 0x50,
+  'PDF to Image renders PNG pages at requested width'
+);
+
+const jpgImages = await pdfPagesToImages(sampleImgPdfJs, [1], {
+  maxWidth: 400,
+  format: 'jpeg',
+  quality: 0.85,
+  createCanvas: (w, h) => createCanvas(w, h)
+});
+assert(
+  jpgImages.length === 1 &&
+  jpgImages[0].ext === 'jpg' &&
+  jpgImages[0].bytes[0] === 0xff && jpgImages[0].bytes[1] === 0xd8,
+  'PDF to Image encodes JPEG pages'
+);
+
+const imagesZipBytes = await buildImagesZipBytes(pngImages, 'sample-doc');
+const loadedImagesZip = await JSZip.loadAsync(imagesZipBytes);
+assert(
+  Boolean(loadedImagesZip.file('sample-doc-page-1.png')) &&
+  Boolean(loadedImagesZip.file('sample-doc-page-2.png')),
+  'PDF to Image packages multi-page exports into a valid ZIP archive'
+);
 
 console.log('\nAll core engine tests passed.');

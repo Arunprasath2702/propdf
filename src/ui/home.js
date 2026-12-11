@@ -339,10 +339,10 @@ export const TOOL_CATEGORIES = [
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.exportText(); })
       },
       {
-        icon: '📸',
-        name: 'Pages as PNG Images',
-        desc: 'Render selected pages at 1200, 1800, or 2400 px PNG resolution.',
-        run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.exportPagesAsImages(); })
+        icon: '🖼',
+        name: 'PDF to Image',
+        desc: 'Convert PDF pages into PNG, JPG, or WebP images or download as ZIP.',
+        run: () => A.pdfToImageDialog()
       },
       {
         icon: '💾',
@@ -479,26 +479,26 @@ function renderMobileHome(container) {
       el('button', {
         type: 'button',
         class: 'mobile-quick-card featured',
-        onclick: () => A.imageToPdfDialog()
+        onclick: () => A.pdfToImageDialog()
       }, [
         el('div', { class: 'mobile-quick-top' }, [
-          el('span', { class: 'mobile-quick-icon primary', text: '🖼' }),
+          el('span', { class: 'mobile-quick-icon primary', text: '📸' }),
           el('span', { class: 'mobile-quick-arrow', text: '→' })
         ]),
-        el('strong', { text: 'Image to PDF' }),
-        el('small', { text: 'Photos & scans' })
+        el('strong', { text: 'PDF to Image' }),
+        el('small', { text: 'PNG, JPG & WebP' })
       ]),
       el('button', {
         type: 'button',
         class: 'mobile-quick-card',
-        onclick: () => document.getElementById('file-input')?.click()
+        onclick: () => A.imageToPdfDialog()
       }, [
         el('div', { class: 'mobile-quick-top' }, [
-          el('span', { class: 'mobile-quick-icon', text: '📂' }),
+          el('span', { class: 'mobile-quick-icon', text: '🖼' }),
           el('span', { class: 'mobile-quick-arrow', text: '→' })
         ]),
-        el('strong', { text: 'Open Files' }),
-        el('small', { text: 'Pick PDF or .docx' })
+        el('strong', { text: 'Image to PDF' }),
+        el('small', { text: 'Photos & scans' })
       ]),
       el('button', {
         type: 'button',
