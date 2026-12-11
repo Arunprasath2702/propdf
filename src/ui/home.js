@@ -1,12 +1,16 @@
 // Categorized PRO PDF Homepage with Liquid Glass components, Quick Access, Ctrl+K Search, and Recent Documents.
 import { state, Tool, setTool, emitEvent } from '../core/state.js';
 import * as A from '../actions.js';
+import {
+  getFileHistory, getFileHistoryCounts, removeFileHistoryEntry, formatHistoryTime
+} from '../core/fileHistory.js';
 import { el, toast } from './dom.js';
 import { GlassPanel, GlassCard, GlassSearch, GlassButton, GlassTabNavigation } from './glass.js';
 
 let activeCategory = 'all';
 let searchTerm = '';
 let mobileSection = 'home'; // 'home' | 'files' | 'convert' | 'tools'
+let recentFilter = 'all';   // 'all' | 'accessed' | 'modified'
 const sessionOpenedAt = new Map();
 
 export function getMobileSection() {
@@ -121,6 +125,13 @@ export const TOOL_CATEGORIES = [
         desc: 'Append additional PDF documents into one combined file.',
         keywords: 'combine join append merge documents',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.mergeDialog(); })
+      },
+      {
+        icon: '🕒',
+        name: 'Recent & Modified Files',
+        desc: 'View, filter, reopen, or download recently accessed and modified files.',
+        keywords: 'history recent accessed modified edited saved files',
+        run: () => A.openFileHistoryDialog('all')
       }
     ]
   },
@@ -481,44 +492,62 @@ const SHORT_CAT_LABELS = {
   convert: 'Convert'
 };
 
-function renderRecentDocsRows({ limit = null } = {}) {
-  const docs = limit ? state.docs.slice(0, limit) : state.docs;
-  if (!docs.length) return null;
+function renderRecentDocsRows({ limit = null, filter = recentFilter } = {}) {
+  const historyItems = getFileHistory({ filter });
+  const items = limit ? historyItems.slice(0, limit) : historyItems;
+  if (!items.length) return null;
 
-  return el('div', { class: 'lg-recent-list' }, docs.map(doc => {
-    const openedLabel = formatOpenedTime(sessionOpenedAt.get(doc.id));
-    const metaText = `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${Math.max(1, Math.round(doc.fileSize / 1024))} KB · ${openedLabel}`;
+  return el('div', { class: 'lg-recent-list' }, items.map(item => {
+    const isMod = item.category === 'modified';
+    const isActiveOpen = state.docs.some(d => d.fileName.toLowerCase() === item.fileName.toLowerCase());
+    const pagesText = item.numPages ? `${item.numPages} page${item.numPages === 1 ? '' : 's'} · ` : '';
+    const sizeText = item.fileSize ? `${Math.max(1, Math.round(item.fileSize / 1024))} KB · ` : '';
+    const metaText = `${item.actionLabel} · ${pagesText}${sizeText}${formatHistoryTime(item.updatedAt)}`;
     return el('div', {
-      class: `lg-doc-row ${doc.id === state.activeDocId ? 'active' : ''}`
+      class: `lg-doc-row ${isActiveOpen && item.fileType === 'pdf' ? 'active' : ''}`
     }, [
-      el('div', { class: 'lg-doc-badge', text: 'PDF' }),
+      el('div', { class: 'lg-doc-badge', text: (item.fileType || 'pdf').toUpperCase() }),
       el('div', { class: 'lg-doc-meta' }, [
-        el('strong', { text: `${doc.fileName}${doc.isDirty ? ' •' : ''}` }),
+        el('div', { class: 'lg-history-title-row' }, [
+          el('strong', { text: item.fileName }),
+          el('span', {
+            class: `lg-activity-pill ${isMod ? 'modified' : 'accessed'}`,
+            text: isMod ? 'Modified' : 'Accessed'
+          })
+        ]),
         el('span', { text: metaText })
       ]),
       el('div', { class: 'lg-doc-actions' }, [
-        GlassButton({
-          label: 'Open',
-          size: 'sm',
-          variant: doc.id === state.activeDocId ? 'primary' : 'default',
-          onClick: () => A.switchDocTab(doc.id)
-        }),
+        item.fileType === 'pdf'
+          ? GlassButton({
+            label: 'Open',
+            size: 'sm',
+            variant: isActiveOpen ? 'primary' : 'default',
+            onClick: () => A.openHistoryEntry(item.id)
+          })
+          : GlassButton({
+            label: 'Download',
+            size: 'sm',
+            disabled: !item.hasBytes,
+            onClick: () => A.downloadHistoryEntry(item.id)
+          }),
         el('button', {
           type: 'button',
           class: 'icon-btn lg-doc-remove',
-          title: `Remove ${doc.fileName} from session`,
-          'aria-label': `Remove ${doc.fileName} from session`,
+          title: `Remove ${item.fileName} from history`,
+          'aria-label': `Remove ${item.fileName} from history`,
           text: '✕',
-          onclick: () => A.closeDocTab(doc.id)
+          onclick: () => removeFileHistoryEntry(item.id)
         })
       ])
     ]);
   }));
 }
 
-function renderMobileDocsList({ limit = null, emptyMessage = 'No documents open in this session yet.' } = {}) {
-  const docs = limit ? state.docs.slice(0, limit) : state.docs;
-  if (!docs.length) {
+function renderMobileDocsList({ limit = null, filter = recentFilter, emptyMessage = 'No recently accessed or modified files yet.' } = {}) {
+  const historyItems = getFileHistory({ filter });
+  const items = limit ? historyItems.slice(0, limit) : historyItems;
+  if (!items.length) {
     return el('div', { class: 'mobile-docs-empty' }, [
       el('p', { class: 'modal-note', text: emptyMessage }),
       el('div', { class: 'mobile-docs-empty-actions' }, [
@@ -527,38 +556,44 @@ function renderMobileDocsList({ limit = null, emptyMessage = 'No documents open 
       ])
     ]);
   }
-  return el('div', { class: 'mobile-docs-list' }, docs.map(doc =>
-    el('div', {
-      class: `mobile-doc-card ${doc.id === state.activeDocId ? 'active' : ''}`,
+  return el('div', { class: 'mobile-docs-list' }, items.map(item => {
+    const isMod = item.category === 'modified';
+    const pagesText = item.numPages ? `${item.numPages} page${item.numPages === 1 ? '' : 's'} · ` : '';
+    const sizeText = item.fileSize ? `${Math.max(1, Math.round(item.fileSize / 1024))} KB` : '';
+    return el('div', {
+      class: `mobile-doc-card ${isMod ? 'is-modified' : ''}`,
       role: 'button',
       tabindex: '0',
-      onclick: () => A.switchDocTab(doc.id),
+      onclick: () => A.openHistoryEntry(item.id),
       onkeydown: e => {
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
-          A.switchDocTab(doc.id);
+          A.openHistoryEntry(item.id);
         }
       }
     }, [
-      el('div', { class: 'mobile-doc-thumb', text: 'PDF' }),
+      el('div', { class: 'mobile-doc-thumb', text: (item.fileType || 'pdf').toUpperCase() }),
       el('div', { class: 'mobile-doc-info' }, [
-        el('strong', { text: doc.fileName }),
-        el('div', { class: 'mobile-doc-meta', text: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${Math.max(1, Math.round(doc.fileSize / 1024))} KB` }),
+        el('div', { class: 'lg-history-title-row' }, [
+          el('strong', { text: item.fileName }),
+          el('span', { class: `lg-activity-pill ${isMod ? 'modified' : 'accessed'}`, text: isMod ? 'Modified' : 'Accessed' })
+        ]),
+        el('div', { class: 'mobile-doc-meta', text: `${pagesText}${sizeText}` }),
         el('div', {
           class: 'mobile-doc-status',
-          text: doc.isDirty ? 'Unsaved edits' : formatOpenedTime(sessionOpenedAt.get(doc.id))
+          text: `${item.actionLabel} · ${formatHistoryTime(item.updatedAt)}`
         })
       ]),
       el('button', {
         type: 'button',
         class: 'icon-btn mobile-doc-close',
-        title: `Remove ${doc.fileName}`,
-        'aria-label': `Remove ${doc.fileName}`,
+        title: `Remove ${item.fileName}`,
+        'aria-label': `Remove ${item.fileName}`,
         text: '×',
-        onclick: e => { e.stopPropagation(); A.closeDocTab(doc.id); }
+        onclick: e => { e.stopPropagation(); removeFileHistoryEntry(item.id); }
       })
-    ])
-  ));
+    ]);
+  }));
 }
 
 function handleSearchKeyNav(e, containerEl) {
@@ -689,17 +724,18 @@ function renderMobileHome(container) {
     shell.appendChild(pills);
 
     const filteredHost = el('div', { class: 'mobile-filtered-tools' });
+    const historyCounts = getFileHistoryCounts();
     const docsSection = el('section', { class: 'mobile-docs-section' }, [
       el('div', { class: 'mobile-section-head' }, [
-        el('h2', { text: 'Recently Opened' }),
+        el('h2', { text: 'Recent & Modified' }),
         el('button', {
           type: 'button',
           class: 'mobile-see-all',
-          text: state.docs.length ? `See All (${state.docs.length})` : 'Files',
-          onclick: () => emitEvent('mobile-section-request', 'files')
+          text: historyCounts.total ? `See All (${historyCounts.total})` : 'Files',
+          onclick: () => A.openFileHistoryDialog(recentFilter)
         })
       ]),
-      renderMobileDocsList({ limit: 3 })
+      renderMobileDocsList({ limit: 3, filter: 'all' })
     ]);
 
     const updateFiltered = () => {
@@ -737,17 +773,43 @@ function renderMobileHome(container) {
   }
 
   if (mobileSection === 'files') {
+    const counts = getFileHistoryCounts();
+    const filterPills = el('div', { class: 'home-cat-pills mobile-pills', role: 'tablist', 'aria-label': 'Filter recent and modified files' }, [
+      ['all', `All (${counts.total})`],
+      ['accessed', `Accessed (${counts.accessed})`],
+      ['modified', `Modified (${counts.modified})`]
+    ].map(([key, label]) => el('button', {
+      type: 'button',
+      role: 'tab',
+      class: `btn small ${recentFilter === key ? 'accent' : ''}`,
+      text: label,
+      onclick: () => { recentFilter = key; renderHome(); }
+    })));
+
     shell.appendChild(el('section', { class: 'mobile-docs-section' }, [
       el('div', { class: 'mobile-section-head' }, [
-        el('h2', { text: 'Session Documents' }),
-        GlassButton({
-          label: '+ Open PDF',
-          size: 'sm',
-          variant: 'primary',
-          onClick: () => document.getElementById('file-input')?.click()
-        })
+        el('h2', { text: 'Recent & Modified Files' }),
+        el('div', { style: { display: 'flex', gap: '6px' } }, [
+          GlassButton({
+            label: 'Manage',
+            size: 'sm',
+            onClick: () => A.openFileHistoryDialog(recentFilter)
+          }),
+          GlassButton({
+            label: '+ Open',
+            size: 'sm',
+            variant: 'primary',
+            onClick: () => document.getElementById('file-input')?.click()
+          })
+        ])
       ]),
-      renderMobileDocsList()
+      filterPills,
+      renderMobileDocsList({
+        filter: recentFilter,
+        emptyMessage: recentFilter === 'modified'
+          ? 'No modified, saved, or converted files yet.'
+          : 'No recently accessed or modified files yet.'
+      })
     ]));
 
     const fileOps = [
@@ -928,23 +990,47 @@ export function renderHome() {
   });
   container.appendChild(quickAccess);
 
-  // Session Recently Opened Documents (in-memory only for strict privacy)
-  if (state.docs.length) {
-    const recentStrip = GlassPanel({
-      className: 'home-docs-strip',
-      children: [
-        el('div', { class: 'home-section-head' }, [
-          el('div', {}, [
-            el('h2', { text: 'Recently Opened Documents' }),
-            el('p', { class: 'home-section-sub', text: 'Stored only in your current browser session' })
-          ]),
-          el('span', { class: 'home-badge', text: `${state.docs.length} active` })
+  // Recently Accessed & Modified Files (persisted locally in IndexedDB)
+  const historyCounts = getFileHistoryCounts();
+  const filterButtons = [
+    ['all', `All (${historyCounts.total})`],
+    ['accessed', `Accessed (${historyCounts.accessed})`],
+    ['modified', `Modified (${historyCounts.modified})`]
+  ].map(([key, label]) => el('button', {
+    type: 'button',
+    role: 'tab',
+    class: `btn small ${recentFilter === key ? 'accent' : ''}`,
+    text: label,
+    onclick: () => { recentFilter = key; renderHome(); }
+  }));
+
+  const recentRows = renderRecentDocsRows({ limit: 6, filter: recentFilter });
+  const recentStrip = GlassPanel({
+    className: 'home-docs-strip',
+    children: [
+      el('div', { class: 'home-section-head' }, [
+        el('div', {}, [
+          el('h2', { text: 'Recent & Modified Files' }),
+          el('p', { class: 'home-section-sub', text: 'Track files you accessed, edited, saved, or converted locally' })
         ]),
-        renderRecentDocsRows()
-      ]
-    });
-    container.appendChild(recentStrip);
-  }
+        el('div', { class: 'lg-recent-head-actions' }, [
+          el('div', { class: 'lg-history-inline-tabs', role: 'tablist' }, filterButtons),
+          GlassButton({
+            label: 'View All History →',
+            size: 'sm',
+            onClick: () => A.openFileHistoryDialog(recentFilter)
+          })
+        ])
+      ]),
+      recentRows || el('p', {
+        class: 'modal-note',
+        text: recentFilter === 'modified'
+          ? 'No modified, saved, or converted files yet. Edit, save, or convert a PDF to see it here.'
+          : 'No recently accessed files recorded yet. Open or create a PDF to track activity locally.'
+      })
+    ]
+  });
+  container.appendChild(recentStrip);
 
   // Prominent Search & Category Tabs Bar
   const search = GlassSearch({

@@ -338,6 +338,10 @@ body[data-view="workspace"] .mobile-search-trigger { display: none; }
   flex-shrink: 0;
 }
 .quick-actions .btn { padding: 6px 11px; font-size: 13px; }
+.btn-recent-files { display: none; }
+@media (min-width: 420px) {
+  .btn-recent-files { display: inline-flex; }
+}
 
 /* Document Tabs */
 .doc-tabs {
@@ -1307,6 +1311,61 @@ body[data-view="workspace"] .mobile-search-trigger { display: none; }
 .lg-doc-meta span { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lg-doc-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .lg-doc-remove { width: 32px; height: 32px; min-width: 32px; min-height: 32px; font-size: 13px; }
+
+.lg-recent-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lg-history-inline-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lg-history-title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.lg-history-title-row strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lg-activity-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.03em;
+  flex-shrink: 0;
+  border: 1px solid var(--border-std);
+}
+.lg-activity-pill.accessed {
+  background: var(--glass-secondary);
+  color: var(--text-secondary);
+}
+.lg-activity-pill.modified {
+  background: var(--glass-active);
+  border-color: var(--border-active);
+  color: var(--accent-soft);
+}
+:root[data-theme="light"] .lg-activity-pill.modified { color: var(--text-primary); }
+
+.lg-history-modal { display: flex; flex-direction: column; gap: 10px; }
+.lg-history-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.lg-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 46vh;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+.lg-history-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--glass-secondary);
+  border: 1px solid var(--border-std);
+}
+.lg-history-row:hover { border-color: var(--border-hover); background: var(--glass-primary); }
+.lg-history-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; }
+.lg-history-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 4px;
+}
 
 /* Glass Search Component */
 .home-controls, .lg-controls {

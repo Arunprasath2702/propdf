@@ -15,6 +15,10 @@ import {
 import { wordToPdfBytes, pdfToWordBytes } from '../src/core/wordConverter.js';
 import { pdfPagesToImages, buildImagesZipBytes } from '../src/core/pdfToImage.js';
 import {
+  recordFileAccess, recordFileModification, getFileHistory, getFileHistoryCounts,
+  getHistoryEntryBytes, removeFileHistoryEntry, clearFileHistory
+} from '../src/core/fileHistory.js';
+import {
   recognizeImageText, renderEditedImageToCanvas,
   createSearchablePdfFromEditedImage, sampleRegionColors
 } from '../src/core/imageTextEditor.js';
@@ -281,5 +285,29 @@ assert(
   Boolean(loadedImagesZip.file('sample-doc-page-2.png')),
   'PDF to Image packages multi-page exports into a valid ZIP archive'
 );
+
+// Recent & Modified Files tracking
+await clearFileHistory();
+const accEntry = await recordFileAccess({
+  fileName: 'Contract.pdf',
+  bytes: sampleImgPdfBytes,
+  numPages: 2,
+  actionLabel: 'Opened PDF'
+});
+const modEntry = await recordFileModification({
+  fileName: 'Contract-edited.pdf',
+  bytes: sampleImgPdfBytes,
+  numPages: 2,
+  actionLabel: 'Saved PDF'
+});
+const counts = getFileHistoryCounts();
+assert(counts.total === 2 && counts.accessed === 1 && counts.modified === 1, 'fileHistory counts accessed and modified files');
+assert(getFileHistory({ filter: 'modified' })[0].fileName === 'Contract-edited.pdf', 'fileHistory filters modified files');
+const cached = await getHistoryEntryBytes(accEntry.id);
+assert(cached.bytes && cached.bytes.length === sampleImgPdfBytes.length, 'fileHistory retrieves cached file bytes');
+await removeFileHistoryEntry(modEntry.id);
+assert(getFileHistoryCounts().total === 1, 'fileHistory removes individual entries');
+await clearFileHistory();
+assert(getFileHistoryCounts().total === 0, 'fileHistory clears all entries');
 
 console.log('\nAll core engine tests passed.');

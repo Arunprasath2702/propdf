@@ -4,6 +4,7 @@ import {
   recognizeImageText, renderEditedImageToCanvas, createSearchablePdfFromEditedImage, sampleRegionColors
 } from '../core/imageTextEditor.js';
 import { downloadBytes } from '../core/pdfLibEditor.js';
+import { recordFileModification } from '../core/fileHistory.js';
 import { el, openModal, toast } from './dom.js';
 
 export function openImageTextEditorModal({ onOpenPdfBytes } = {}) {
@@ -524,9 +525,22 @@ export function openImageTextEditorModal({ onOpenPdfBytes } = {}) {
   btnDownloadImg.addEventListener('click', () => {
     if (!baseImage) return;
     redrawCanvas();
-    const a = el('a', { href: canvas.toDataURL('image/png'), download: `${sourceName}-edited.png` });
+    const outName = `${sourceName}-edited.png`;
+    canvas.toBlob(blob => {
+      if (blob) {
+        blob.arrayBuffer().then(buf => recordFileModification({
+          fileName: outName,
+          bytes: new Uint8Array(buf),
+          numPages: 1,
+          actionLabel: 'OCR Edited Image',
+          fileType: 'image',
+          mime: 'image/png'
+        }));
+      }
+    }, 'image/png');
+    const a = el('a', { href: canvas.toDataURL('image/png'), download: outName });
     document.body.appendChild(a); a.click(); a.remove();
-    toast(`Downloaded ${sourceName}-edited.png`);
+    toast(`Downloaded ${outName}`);
   });
 
   btnInsertPdf.addEventListener('click', () => {

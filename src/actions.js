@@ -13,6 +13,10 @@ import {
 import { wordToPdfBytes, pdfToWordBytes } from './core/wordConverter.js';
 import { IMAGE_FORMATS, pdfPagesToImages, buildImagesZipBytes } from './core/pdfToImage.js';
 import {
+  recordFileAccess, recordFileModification, getFileHistory, getFileHistoryCounts,
+  getHistoryEntryBytes, removeFileHistoryEntry, clearFileHistory, formatHistoryTime
+} from './core/fileHistory.js';
+import {
   renderDocument, refreshOverlays, scrollToPage, deleteSelectedAnnotation, clearSelection
 } from './ui/viewer.js';
 import { refreshAllPanels, renderSearchResults, renderProperties, renderFields } from './ui/panels.js';
@@ -26,7 +30,7 @@ function requireDoc() {
   return true;
 }
 
-export async function reloadFromPdfLib({ preserveScroll = true } = {}) {
+export async function reloadFromPdfLib({ preserveScroll = true, historyAction = 'Modified PDF' } = {}) {
   const bytes = await savePdf(state.pdfLibDoc);
   state.pdfBytes = bytes;
   state.pdfLibDoc = await loadPdfLib(bytes);
@@ -43,6 +47,14 @@ export async function reloadFromPdfLib({ preserveScroll = true } = {}) {
   });
   await renderDocument({ preserveScroll });
   await refreshAllPanels();
+  recordFileModification({
+    fileName: state.fileName,
+    bytes,
+    numPages: doc.numPages,
+    actionLabel: historyAction,
+    fileType: 'pdf',
+    mime: 'application/pdf'
+  });
   return bytes;
 }
 
@@ -52,7 +64,7 @@ export async function commitAnnotations({ skipUndo = false } = {}) {
   await applyAnnotations(state.pdfLibDoc, state.annotations);
   state.annotations = [];
   state.selection = null;
-  await reloadFromPdfLib();
+  await reloadFromPdfLib({ historyAction: 'Applied annotations' });
   setStatus('Annotations applied');
   return true;
 }
@@ -72,7 +84,10 @@ export function activateRibbonTab(tab) {
   emitEvent('ribbon-refresh');
 }
 
-async function createAndActivateDocTab({ fileName, bytes, libDoc, pdfjsDoc, password = '', isDirty = false }) {
+async function createAndActivateDocTab({
+  fileName, bytes, libDoc, pdfjsDoc, password = '', isDirty = false,
+  historyAction = 'Opened PDF', alsoRecordModified = false
+}) {
   syncActiveDocRecord();
   const id = `doc-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const record = {
@@ -113,6 +128,23 @@ async function createAndActivateDocTab({ fileName, bytes, libDoc, pdfjsDoc, pass
   await renderDocument();
   await refreshAllPanels();
   setStatus(`${state.fileName} · ${state.numPages} page${state.numPages === 1 ? '' : 's'}`);
+  recordFileAccess({
+    fileName: record.fileName,
+    bytes,
+    numPages: record.numPages,
+    actionLabel: historyAction,
+    mime: 'application/pdf'
+  });
+  if (alsoRecordModified) {
+    recordFileModification({
+      fileName: record.fileName,
+      bytes,
+      numPages: record.numPages,
+      actionLabel: historyAction,
+      fileType: 'pdf',
+      mime: 'application/pdf'
+    });
+  }
 }
 
 export async function switchDocTab(id) {
@@ -139,6 +171,23 @@ export async function switchDocTab(id) {
   await renderDocument();
   await refreshAllPanels();
   setStatus(`${state.fileName} · ${state.numPages} page${state.numPages === 1 ? '' : 's'}`);
+  recordFileAccess({
+    fileName: record.fileName,
+    bytes,
+    numPages: record.numPages,
+    actionLabel: historyAction,
+    mime: 'application/pdf'
+  });
+  if (alsoRecordModified) {
+    recordFileModification({
+      fileName: record.fileName,
+      bytes,
+      numPages: record.numPages,
+      actionLabel: historyAction,
+      fileType: 'pdf',
+      mime: 'application/pdf'
+    });
+  }
 }
 
 export async function closeDocTab(id) {
@@ -194,7 +243,9 @@ export async function openFiles(files) {
           bytes: pdfBytes,
           libDoc,
           pdfjsDoc,
-          isDirty: true
+          isDirty: true,
+          historyAction: 'Word → PDF',
+          alsoRecordModified: true
         });
         toast(`Converted ${file.name} to PDF`);
         continue;
@@ -304,7 +355,7 @@ export function newBlankPdfDialog() {
       const pdfjsDoc = await loadPdfJs(bytes);
       const rawName = (body._name.value || 'Untitled.pdf').trim();
       const fileName = /\.pdf$/i.test(rawName) ? rawName : `${rawName}.pdf`;
-      await createAndActivateDocTab({ fileName, bytes, libDoc, pdfjsDoc, isDirty: true });
+      await createAndActivateDocTab({ fileName, bytes, libDoc, pdfjsDoc, isDirty: true, historyAction: 'Created Blank PDF', alsoRecordModified: true });
       toast(`Created ${fileName}`);
     }
   });
@@ -320,6 +371,14 @@ export async function saveDocument(customFileName) {
     const bytes = await savePdf(copy);
     const name = customFileName || (state.fileName.replace(/\.pdf$/i, '') + '-edited.pdf');
     await downloadBytes(bytes, name);
+    recordFileModification({
+      fileName: name,
+      bytes,
+      numPages: copy.getPageCount(),
+      actionLabel: customFileName ? 'Saved PDF As' : 'Saved PDF',
+      fileType: 'pdf',
+      mime: 'application/pdf'
+    });
     set({ isDirty: state.annotations.length > 0 }, 'dirty');
     setStatus(`Saved ${name}${state.annotations.length ? ' (annotations still editable)' : ''}`);
     toast(`Saved ${name}`);
@@ -354,6 +413,14 @@ export function saveAsDialog() {
       } else {
         const bytes = await savePdf(state.pdfLibDoc);
         await downloadBytes(bytes, fileName);
+        recordFileModification({
+          fileName,
+          bytes,
+          numPages: state.numPages,
+          actionLabel: 'Saved PDF As',
+          fileType: 'pdf',
+          mime: 'application/pdf'
+        });
         toast(`Saved ${fileName}`);
       }
     }
@@ -362,7 +429,7 @@ export function saveAsDialog() {
 
 export async function undoAction() {
   try {
-    if (await undo()) { await reloadFromPdfLib(); toast('Undo'); }
+    if (await undo()) { await reloadFromPdfLib({ historyAction: 'Undo edit' }); toast('Undo'); }
     else toast('Nothing to undo');
   } catch (err) {
     console.error(err);
@@ -372,7 +439,7 @@ export async function undoAction() {
 
 export async function redoAction() {
   try {
-    if (await redo()) { await reloadFromPdfLib(); toast('Redo'); }
+    if (await redo()) { await reloadFromPdfLib({ historyAction: 'Redo edit' }); toast('Redo'); }
     else toast('Nothing to redo');
   } catch (err) {
     console.error(err);
@@ -438,7 +505,7 @@ async function mutatePages(fn, message) {
   }
   const result = await fn(state.pdfLibDoc);
   if (result && result !== state.pdfLibDoc) state.pdfLibDoc = result;
-  await reloadFromPdfLib();
+  await reloadFromPdfLib({ historyAction: message || 'Modified PDF' });
   setStatus(message);
   toast(message);
 }
@@ -544,9 +611,17 @@ export function extractPagesDialog() {
       const bytes = await savePdf(out);
       const name = `${state.fileName.replace(/\.pdf$/i, '')}-extracted.pdf`;
       await downloadBytes(bytes, name);
+      recordFileModification({
+        fileName: name,
+        bytes,
+        numPages: out.getPageCount(),
+        actionLabel: 'Extracted pages',
+        fileType: 'pdf',
+        mime: 'application/pdf'
+      });
       if (body._openTab.checked) {
         const pdfjsDoc = await loadPdfJs(bytes);
-        await createAndActivateDocTab({ fileName: name, bytes, libDoc: out, pdfjsDoc, isDirty: false });
+        await createAndActivateDocTab({ fileName: name, bytes, libDoc: out, pdfjsDoc, isDirty: false, historyAction: 'Extracted pages' });
       }
       toast(`Extracted ${pages.length} page(s)`);
     }
@@ -595,7 +670,17 @@ export function splitDialog() {
     onConfirm: async body => {
       const outputs = await splitByRanges(state.pdfLibDoc, body._input.value);
       if (!outputs.length) { toast('No valid page groups'); return false; }
-      for (const out of outputs) await downloadBytes(out.bytes, `${state.fileName.replace(/\.pdf$/i, '')}-${out.name}`);
+      for (const out of outputs) {
+        const outName = `${state.fileName.replace(/\.pdf$/i, '')}-${out.name}`;
+        await downloadBytes(out.bytes, outName);
+        recordFileModification({
+          fileName: outName,
+          bytes: out.bytes,
+          actionLabel: 'Split PDF',
+          fileType: 'pdf',
+          mime: 'application/pdf'
+        });
+      }
       toast(`Created ${outputs.length} PDFs`);
     }
   });
@@ -1147,11 +1232,21 @@ export async function exportText() {
     const page = await state.pdfjsDoc.getPage(n);
     text += `\n\n===== Page ${n} =====\n${await getPageText(page)}`;
   }
-  const blob = new Blob([text.trim()], { type: 'text/plain' });
+  const txtName = `${state.fileName.replace(/\.pdf$/i, '')}.txt`;
+  const txtBytes = new TextEncoder().encode(text.trim());
+  const blob = new Blob([txtBytes], { type: 'text/plain' });
   const url = URL.createObjectURL(blob);
-  const a = el('a', { href: url, download: `${state.fileName.replace(/\.pdf$/i, '')}.txt` });
+  const a = el('a', { href: url, download: txtName });
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 3000);
+  recordFileModification({
+    fileName: txtName,
+    bytes: txtBytes,
+    numPages: state.numPages,
+    actionLabel: 'Exported text',
+    fileType: 'txt',
+    mime: 'text/plain'
+  });
   toast('Text exported');
 }
 
@@ -1388,12 +1483,30 @@ export function pdfToImageDialog() {
         if (images.length > 1 && cfg.bundleZip) {
           cfg.setStatusMsg('Packaging ZIP archive…');
           const zipBytes = await buildImagesZipBytes(images, baseName);
-          downloadFileBytes(zipBytes, `${baseName}-images.zip`, 'application/zip');
-          toast(`Exported ${images.length} images in ${baseName}-images.zip`);
+          const zipName = `${baseName}-images.zip`;
+          downloadFileBytes(zipBytes, zipName, 'application/zip');
+          recordFileModification({
+            fileName: zipName,
+            bytes: zipBytes,
+            numPages: images.length,
+            actionLabel: `PDF → Image (${images[0]?.ext.toUpperCase()})`,
+            fileType: 'zip',
+            mime: 'application/zip'
+          });
+          toast(`Exported ${images.length} images in ${zipName}`);
         } else {
           for (let i = 0; i < images.length; i++) {
             const img = images[i];
-            downloadFileBytes(img.bytes, `${baseName}-page-${img.page}.${img.ext}`, img.mime);
+            const outImgName = `${baseName}-page-${img.page}.${img.ext}`;
+            downloadFileBytes(img.bytes, outImgName, img.mime);
+            recordFileModification({
+              fileName: outImgName,
+              bytes: img.bytes,
+              numPages: 1,
+              actionLabel: `PDF → ${img.ext.toUpperCase()}`,
+              fileType: 'image',
+              mime: img.mime
+            });
             if (i + 1 < images.length) await new Promise(r => setTimeout(r, 120));
           }
           toast(`Converted ${images.length} page${images.length === 1 ? '' : 's'} to ${images[0]?.ext.toUpperCase()}`);
@@ -1445,9 +1558,17 @@ export async function imageToPdfDialog() {
         }
         const bytes = await savePdf(out);
         await downloadBytes(bytes, 'images.pdf');
+        recordFileModification({
+          fileName: 'images.pdf',
+          bytes,
+          numPages: out.getPageCount(),
+          actionLabel: 'Image → PDF',
+          fileType: 'pdf',
+          mime: 'application/pdf'
+        });
         if (body._openTab.checked) {
           const pdfjsDoc = await loadPdfJs(bytes);
-          await createAndActivateDocTab({ fileName: 'images.pdf', bytes, libDoc: out, pdfjsDoc, isDirty: false });
+          await createAndActivateDocTab({ fileName: 'images.pdf', bytes, libDoc: out, pdfjsDoc, isDirty: false, historyAction: 'Image → PDF' });
         }
         toast(`Converted ${files.length} image(s)`);
       } catch (err) {
@@ -1508,10 +1629,17 @@ export function wordToPdfDialog() {
           const pdfBytes = await wordToPdfBytes(raw);
           const pdfName = f.name.replace(/\.(docx|doc)$/i, '') + '.pdf';
           if (body._download.checked) await downloadBytes(pdfBytes, pdfName);
+          recordFileModification({
+            fileName: pdfName,
+            bytes: pdfBytes,
+            actionLabel: 'Word → PDF',
+            fileType: 'pdf',
+            mime: 'application/pdf'
+          });
           if (body._openTab.checked) {
             const libDoc = await loadPdfLib(pdfBytes);
             const pdfjsDoc = await loadPdfJs(pdfBytes);
-            await createAndActivateDocTab({ fileName: pdfName, bytes: pdfBytes, libDoc, pdfjsDoc, isDirty: false });
+            await createAndActivateDocTab({ fileName: pdfName, bytes: pdfBytes, libDoc, pdfjsDoc, isDirty: false, historyAction: 'Word → PDF' });
           }
         }
         setStatus(`Converted ${files.length} Word file(s) to PDF`);
@@ -1579,6 +1707,14 @@ export function pdfToWordDialog() {
           title: state.metadata?.Title || state.fileName
         });
         downloadDocxBytes(docxBytes, outName);
+        recordFileModification({
+          fileName: outName,
+          bytes: docxBytes,
+          numPages: pages?.length || state.numPages,
+          actionLabel: 'PDF → Word (.docx)',
+          fileType: 'docx',
+          mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        });
         setStatus(`Exported ${outName}`);
         toast(`Saved ${outName}`);
       } catch (err) {
@@ -1597,7 +1733,7 @@ export async function updateFormFieldValues(values) {
   if (!requireDoc()) return;
   pushUndo();
   fillFormFields(state.pdfLibDoc, values);
-  await reloadFromPdfLib();
+  await reloadFromPdfLib({ historyAction: 'Form fields edited' });
   setStatus('Form field updated');
 }
 
@@ -1664,10 +1800,191 @@ export function imageTextEditorDialog() {
           bytes: pdfBytes,
           libDoc,
           pdfjsDoc,
-          isDirty: false
+          isDirty: false,
+          historyAction: 'OCR Searchable PDF',
+          alsoRecordModified: true
         });
       }
     });
+  });
+}
+
+export async function openHistoryEntry(id) {
+  const { record, bytes } = await getHistoryEntryBytes(id);
+  if (!record) return toast('History item not found');
+  const existing = state.docs.find(d => d.fileName.toLowerCase() === record.fileName.toLowerCase());
+  if (existing && record.fileType === 'pdf') {
+    await switchDocTab(existing.id);
+    return true;
+  }
+  if (!bytes) {
+    toast('File bytes are not cached locally — please reopen from disk');
+    return false;
+  }
+  if (record.fileType !== 'pdf') {
+    downloadFileBytes(bytes, record.fileName, record.mime);
+    toast(`Downloaded ${record.fileName}`);
+    return true;
+  }
+  const auth = await tryOpenWithPassword(bytes, record.fileName);
+  if (!auth) return false;
+  const libDoc = await loadPdfLib(bytes);
+  await createAndActivateDocTab({
+    fileName: record.fileName,
+    bytes,
+    libDoc,
+    pdfjsDoc: auth.doc,
+    password: auth.password,
+    isDirty: false,
+    historyAction: record.category === 'modified' ? 'Reopened modified PDF' : 'Reopened from history'
+  });
+  toast(`Opened ${record.fileName}`);
+  return true;
+}
+
+export async function downloadHistoryEntry(id) {
+  const { record, bytes } = await getHistoryEntryBytes(id);
+  if (!record || !bytes) {
+    toast('No cached file available to download');
+    return false;
+  }
+  downloadFileBytes(bytes, record.fileName, record.mime);
+  toast(`Downloaded ${record.fileName}`);
+  return true;
+}
+
+export function openFileHistoryDialog(initialFilter = 'all') {
+  let activeFilter = initialFilter || 'all';
+  let query = '';
+  let modalHandle = null;
+
+  const root = el('div', { class: 'lg-history-modal' });
+  const tabsBar = el('div', { class: 'lg-history-tabs', role: 'tablist', 'aria-label': 'Filter file activity' });
+  const searchInput = el('input', {
+    type: 'search',
+    class: 'lg-history-search',
+    autocomplete: 'off',
+    placeholder: 'Filter by file name, format, or action…',
+    'aria-label': 'Filter file history'
+  });
+  const listHost = el('div', { class: 'lg-history-list' });
+
+  const renderContent = () => {
+    const counts = getFileHistoryCounts();
+    tabsBar.innerHTML = '';
+    [
+      ['all', `All Activity (${counts.total})`],
+      ['accessed', `Recently Accessed (${counts.accessed})`],
+      ['modified', `Modified & Saved (${counts.modified})`]
+    ].forEach(([key, label]) => {
+      tabsBar.appendChild(el('button', {
+        type: 'button',
+        role: 'tab',
+        class: `btn small ${activeFilter === key ? 'accent' : ''}`,
+        text: label,
+        onclick: () => { activeFilter = key; renderContent(); }
+      }));
+    });
+
+    const items = getFileHistory({ filter: activeFilter, query });
+    listHost.innerHTML = '';
+    if (!items.length) {
+      listHost.appendChild(el('p', {
+        class: 'modal-note',
+        style: { padding: '24px 8px', textAlign: 'center' },
+        text: query
+          ? `No files matched “${query}”.`
+          : activeFilter === 'modified'
+            ? 'No modified, saved, or converted files recorded yet.'
+            : activeFilter === 'accessed'
+              ? 'No recently accessed files recorded yet.'
+              : 'Open, edit, save, or convert a file to track activity here.'
+      }));
+      return;
+    }
+
+    for (const item of items) {
+      const isMod = item.category === 'modified';
+      const sizeText = item.fileSize ? `${Math.max(1, Math.round(item.fileSize / 1024))} KB` : '—';
+      const pagesText = item.numPages ? `${item.numPages} page${item.numPages === 1 ? '' : 's'} · ` : '';
+      const timeText = formatHistoryTime(item.updatedAt);
+
+      listHost.appendChild(el('div', { class: 'lg-history-row' }, [
+        el('div', { class: 'lg-doc-badge', text: (item.fileType || 'pdf').toUpperCase() }),
+        el('div', { class: 'lg-doc-meta' }, [
+          el('div', { class: 'lg-history-title-row' }, [
+            el('strong', { text: item.fileName }),
+            el('span', {
+              class: `lg-activity-pill ${isMod ? 'modified' : 'accessed'}`,
+              text: isMod ? 'Modified' : 'Accessed'
+            })
+          ]),
+          el('span', { text: `${item.actionLabel} · ${pagesText}${sizeText} · ${timeText}` })
+        ]),
+        el('div', { class: 'lg-history-actions' }, [
+          item.fileType === 'pdf'
+            ? el('button', {
+              type: 'button',
+              class: 'btn small primary',
+              text: 'Open',
+              disabled: !item.hasBytes && !state.docs.some(d => d.fileName.toLowerCase() === item.fileName.toLowerCase()),
+              onclick: async () => {
+                const ok = await openHistoryEntry(item.id);
+                if (ok) modalHandle?.close();
+              }
+            })
+            : null,
+          el('button', {
+            type: 'button',
+            class: 'btn small',
+            text: 'Download',
+            disabled: !item.hasBytes,
+            onclick: () => downloadHistoryEntry(item.id)
+          }),
+          el('button', {
+            type: 'button',
+            class: 'icon-btn lg-doc-remove',
+            title: `Remove ${item.fileName}`,
+            'aria-label': `Remove ${item.fileName}`,
+            text: '✕',
+            onclick: async () => {
+              await removeFileHistoryEntry(item.id);
+              renderContent();
+            }
+          })
+        ])
+      ]));
+    }
+  };
+
+  searchInput.addEventListener('input', () => {
+    query = searchInput.value;
+    renderContent();
+  });
+
+  const footerNote = el('div', { class: 'lg-history-footer' }, [
+    el('span', { class: 'modal-note', text: 'Stored locally in your browser via IndexedDB.' }),
+    el('button', {
+      type: 'button',
+      class: 'btn small danger',
+      text: 'Clear History',
+      onclick: async () => {
+        await clearFileHistory();
+        renderContent();
+        toast('File history cleared');
+      }
+    })
+  ]);
+
+  renderContent();
+  root.append(tabsBar, searchInput, listHost, footerNote);
+
+  modalHandle = openModal({
+    title: 'Recent & Modified Files',
+    width: 'min(760px, 95vw)',
+    body: root,
+    confirmLabel: 'Done',
+    cancelLabel: null
   });
 }
 

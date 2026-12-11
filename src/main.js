@@ -12,6 +12,7 @@ import { initRibbon, refreshRibbon } from './ui/ribbon.js';
 import { renderHome, setMobileSection, getMobileSection } from './ui/home.js';
 import { toast, el } from './ui/dom.js';
 import { GlassTabNavigation } from './ui/glass.js';
+import { initFileHistory } from './core/fileHistory.js';
 
 let navTabIndicator = null;
 let rightSideTabIndicator = null;
@@ -197,6 +198,10 @@ function wireViewerControls() {
       A.showHome();
     }
   });
+  $('btn-recent-files')?.addEventListener('click', () => {
+    closeMobileOverlays();
+    A.openFileHistoryDialog('all');
+  });
   $('btn-mobile-search')?.addEventListener('click', () => {
     closeMobileOverlays();
     if (state.activeView === 'workspace') {
@@ -372,6 +377,9 @@ function wireEvents() {
     if (state.activeView === 'home') renderHome();
     syncMobileNavChrome();
   });
+  on('history-changed', () => {
+    if (state.activeView === 'home') renderHome();
+  });
   on('tool-request', tool => {
     setTool(tool);
     refreshRibbon();
@@ -500,6 +508,7 @@ async function boot() {
   renderDocTabs();
   syncViewVisibility();
   renderInspector();
+  await initFileHistory();
   await renderDocument();
   setStatus('Ready — open a PDF to begin');
 }
