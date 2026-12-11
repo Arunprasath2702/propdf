@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#24231c" />
+  <meta name="theme-color" content="#171813" />
   <title>PRO PDF</title>
   <link rel="icon" type="image/png" href="/app-icon.png" />
   <link rel="manifest" href="/manifest.webmanifest" />
@@ -127,16 +127,18 @@
         </div>
       </section>
 
-      <aside class="sidebar right" id="right-sidebar" aria-label="Search, comments, properties, and form fields">
+      <aside class="sidebar right" id="right-sidebar" aria-label="Contextual properties, search, comments, info, and form fields">
         <div class="side-tabs">
-          <button class="side-tab active" type="button" data-side="search">Search</button>
+          <button class="side-tab active" type="button" data-side="inspector">Tool</button>
+          <button class="side-tab" type="button" data-side="search">Search</button>
           <button class="side-tab" type="button" data-side="comments">Comments</button>
-          <button class="side-tab" type="button" data-side="properties">Properties</button>
+          <button class="side-tab" type="button" data-side="properties">Info</button>
           <button class="side-tab" type="button" data-side="fields">Fields</button>
           <button class="icon-btn sidebar-close-btn" id="btn-close-right" type="button" aria-label="Close right panel"
             title="Close panel">✕</button>
         </div>
-        <div class="side-content" id="search-panel">
+        <div class="side-content" id="inspector-panel"></div>
+        <div class="side-content hidden" id="search-panel">
           <div class="search-box">
             <input id="search-input" type="search" placeholder="Search in document" autocomplete="off"
               aria-label="Search in document" />

@@ -4,8 +4,8 @@
   "description": "PDF viewer, annotator, form filler, and editor.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#171814",
-  "theme_color": "#24231c",
+  "background_color": "#171813",
+  "theme_color": "#1D1E18",
   "icons": [
     {
       "src": "/app-icon.png",

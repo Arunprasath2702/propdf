@@ -1,11 +1,13 @@
-// Categorized PRO PDF Homepage organizing all tools by function.
+// Categorized PRO PDF Homepage with Liquid Glass components, Quick Access, Ctrl+K Search, and Recent Documents.
 import { state, Tool, setTool, emitEvent } from '../core/state.js';
 import * as A from '../actions.js';
 import { el, toast } from './dom.js';
+import { GlassPanel, GlassCard, GlassSearch, GlassButton, GlassTabNavigation } from './glass.js';
 
 let activeCategory = 'all';
 let searchTerm = '';
 let mobileSection = 'home'; // 'home' | 'files' | 'convert' | 'tools'
+const sessionOpenedAt = new Map();
 
 export function getMobileSection() {
   return mobileSection;
@@ -14,6 +16,29 @@ export function getMobileSection() {
 export function setMobileSection(section) {
   mobileSection = section || 'home';
   if (state.activeView === 'home') renderHome();
+}
+
+function recordOpenedTimes() {
+  const activeIds = new Set();
+  for (const doc of state.docs) {
+    activeIds.add(doc.id);
+    if (!sessionOpenedAt.has(doc.id)) {
+      sessionOpenedAt.set(doc.id, Date.now());
+    }
+  }
+  for (const id of sessionOpenedAt.keys()) {
+    if (!activeIds.has(id)) sessionOpenedAt.delete(id);
+  }
+}
+
+function formatOpenedTime(ts) {
+  if (!ts) return 'Just now';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 60) return 'Opened just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Opened ${diffMin}m ago`;
+  const d = new Date(ts);
+  return `Opened ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
 }
 
 function pickPdfAndRun(fn) {
@@ -59,37 +84,42 @@ export const TOOL_CATEGORIES = [
   {
     id: 'create',
     title: 'Create & Open',
-    subtitle: 'Start from existing PDFs, Word documents, blank pages, or images',
-    accent: '#b4ac54',
+    subtitle: 'Start from PDFs, Word files, blank documents, or images',
+    accent: '#C8B96B',
     tools: [
       {
         icon: '📂',
         name: 'Open PDF',
         desc: 'Open one or more PDF files, including password-protected documents.',
+        keywords: 'upload import browse file document',
         run: () => document.getElementById('file-input')?.click()
       },
       {
         icon: '📄',
         name: 'Create Blank PDF',
         desc: 'Create a fresh Letter, A4, or Legal PDF with any page count.',
+        keywords: 'new empty document blank page',
         run: () => A.newBlankPdfDialog()
       },
       {
         icon: '📘',
         name: 'Word to PDF',
         desc: 'Convert Microsoft Word (.docx) files into PDF documents locally.',
+        keywords: 'docx doc convert word document',
         run: () => A.wordToPdfDialog()
       },
       {
         icon: '🖼',
         name: 'Image to PDF',
         desc: 'Convert PNG, JPG, WebP, GIF, BMP, or SVG images into a PDF.',
+        keywords: 'photo jpg png webp scan convert',
         run: () => A.imageToPdfDialog()
       },
       {
         icon: '🧩',
         name: 'Merge PDFs',
         desc: 'Append additional PDF documents into one combined file.',
+        keywords: 'combine join append merge documents',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.mergeDialog(); })
       }
     ]
@@ -98,42 +128,48 @@ export const TOOL_CATEGORIES = [
     id: 'view',
     title: 'View & Navigate',
     subtitle: 'Read, search, select text, and inspect document structure',
-    accent: '#e4bd9d',
+    accent: '#D8C98A',
     tools: [
       {
         icon: '🔍',
         name: 'Search & Find',
         desc: 'Search full PDF text with match counter and jump-to-result.',
+        keywords: 'find keyword query search text',
         run: () => openWithSidePanel('home', 'search')
       },
       {
         icon: '📑',
         name: 'Bookmarks & Outline',
         desc: 'Navigate table-of-contents bookmarks and clickable PDF links.',
+        keywords: 'toc table of contents outline bookmarks',
         run: () => openWithSidePanel('home', 'outline')
       },
       {
         icon: '🔤',
         name: 'Select & Copy Text',
-        desc: 'Select PDF text directly to copy or right-click to mark up.',
+        desc: 'Select PDF text directly to copy or mark up.',
+        keywords: 'copy highlight cursor select text',
         run: () => openWithTabAndTool('home', Tool.SELECT, 'Select tool active')
       },
       {
         icon: '✋',
         name: 'Hand / Pan Tool',
         desc: 'Drag smoothly across pages in continuous or single-page view.',
+        keywords: 'pan scroll move drag hand',
         run: () => openWithTabAndTool('home', Tool.HAND, 'Hand tool active — drag to pan')
       },
       {
         icon: '▤',
         name: 'Single / Continuous View',
         desc: 'Switch between scrolling all pages or viewing one page at a time.',
+        keywords: 'layout single continuous scroll mode',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('home'); A.toggleViewMode(); })
       },
       {
         icon: '⎙',
         name: 'Print PDF',
         desc: 'Print clean full-resolution pages without workspace chrome.',
+        keywords: 'printer paper print document',
         run: () => pickPdfAndRun(() => A.printDocument())
       }
     ]
@@ -142,42 +178,48 @@ export const TOOL_CATEGORIES = [
     id: 'comment',
     title: 'Comment & Markup',
     subtitle: 'Annotate, draw, and review with reversible layers',
-    accent: '#ccab9a',
+    accent: '#B8B5A8',
     tools: [
       {
         icon: '🖍',
         name: 'Highlight',
-        desc: 'Drag across text or right-click selected text to highlight.',
+        desc: 'Drag across text or select passages to highlight cleanly.',
+        keywords: 'marker color highlight markup',
         run: () => openWithTabAndTool('comment', Tool.HIGHLIGHT, 'Highlight tool active')
       },
       {
         icon: 'U̲',
         name: 'Underline & Strikeout',
         desc: 'Add crisp underlines or strikethroughs in any color or width.',
+        keywords: 'underline strikethrough strikeout markup',
         run: () => openWithTabAndTool('comment', Tool.UNDERLINE, 'Underline tool active')
       },
       {
         icon: '✏',
         name: 'Freehand Draw',
         desc: 'Sketch ink strokes, straight lines, rectangles, and ellipses.',
+        keywords: 'draw pen ink sketch shapes',
         run: () => openWithTabAndTool('comment', Tool.INK, 'Draw tool active')
       },
       {
         icon: '💬',
         name: 'Sticky Notes',
-        desc: 'Attach comment pins and manage all annotations in the Comments panel.',
+        desc: 'Attach comment pins and manage annotations in the Comments panel.',
+        keywords: 'note comment feedback pin',
         run: () => openWithTabAndTool('comment', Tool.NOTE, 'Click on a page to place a sticky note')
       },
       {
         icon: 'T',
         name: 'Free Text',
         desc: 'Place editable text boxes with custom font size and color.',
+        keywords: 'type textbox text annotation',
         run: () => openWithTabAndTool('comment', Tool.TEXT, 'Click on a page to place text')
       },
       {
         icon: '🏷',
         name: 'Stamps',
         desc: 'Apply APPROVED, CONFIDENTIAL, DRAFT, REVIEWED, or custom stamps.',
+        keywords: 'stamp seal approved draft confidential',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('comment'); A.stampDialog(); })
       }
     ]
@@ -185,49 +227,56 @@ export const TOOL_CATEGORIES = [
   {
     id: 'edit',
     title: 'Edit & Enhance',
-    subtitle: 'Modify page appearance, media, watermarks, and metadata',
-    accent: '#998271',
+    subtitle: 'Modify page appearance, media, watermarks, OCR, and metadata',
+    accent: '#9C9674',
     tools: [
       {
         icon: '💧',
         name: 'Watermark',
-        desc: 'Add positioned text watermarks with 3×3 grid, angle, and live preview.',
+        desc: 'Add positioned text watermarks with 3×3 grid, angle, and preview.',
+        keywords: 'watermark confidential overlay background',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.watermarkDialog(); })
       },
       {
         icon: '▥',
         name: 'Header & Footer',
-        desc: 'Insert custom headers, footers, and page numbering on selected pages.',
+        desc: 'Insert custom headers, footers, and page numbering on pages.',
+        keywords: 'header footer margin running head',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.headerFooterDialog(); })
       },
       {
         icon: '✂',
         name: 'Crop Pages',
         desc: 'Trim Left, Right, Top, and Bottom margins across page ranges.',
+        keywords: 'crop trim margins resize page',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.cropDialog(); })
       },
       {
         icon: '🖼',
         name: 'Add Image',
         desc: 'Place PNG, JPG, WebP, GIF, or SVG graphics and resize freely.',
+        keywords: 'insert picture logo image graphic',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.addImageDialog(); })
       },
       {
         icon: '🔤',
         name: 'Image Text Editor (OCR)',
-        desc: 'Detect, edit, or erase text inside images & scanned PDFs, then save as PNG or searchable PDF.',
+        desc: 'Detect, edit, or erase text inside images & scanned PDFs.',
+        keywords: 'ocr scan recognize image text editor',
         run: () => A.imageTextEditorDialog()
       },
       {
         icon: 'ℹ',
         name: 'Document Properties',
         desc: 'Inspect file info and edit PDF Title, Author, Subject, and Keywords.',
+        keywords: 'metadata title author info properties',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.editPropertiesDialog(); })
       },
       {
         icon: '✓',
         name: 'Apply Annotations',
         desc: 'Permanently bake pending markups, text, and signatures into the PDF.',
+        keywords: 'bake commit flatten save annotations',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('edit'); A.commitAnnotations(); })
       }
     ]
@@ -235,49 +284,56 @@ export const TOOL_CATEGORIES = [
   {
     id: 'organize',
     title: 'Pages & Organize',
-    subtitle: 'Restructure, number, extract, and split PDF pages',
-    accent: '#845c34',
+    subtitle: 'Restructure, number, rotate, extract, and split PDF pages',
+    accent: '#777653',
     tools: [
       {
         icon: '#️⃣',
         name: 'Add Page Numbers',
         desc: 'Number pages in 6 positions with custom start number and format.',
+        keywords: 'numbering pagination pages footer',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('page'); A.pageNumbersDialog(); })
       },
       {
         icon: '↻',
         name: 'Rotate Pages',
         desc: 'Rotate the current page 90° clockwise or counterclockwise.',
+        keywords: 'rotate orientation landscape portrait',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('page'); A.rotateSelected(90); })
       },
       {
         icon: '➕',
         name: 'Insert & Duplicate',
         desc: 'Insert blank pages or duplicate existing pages anywhere.',
+        keywords: 'add blank duplicate copy page',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('page'); A.insertBlankDialog(); })
       },
       {
         icon: '↕',
         name: 'Move / Reorder Page',
         desc: 'Move any page to a new position in the document.',
+        keywords: 'reorder sort move rearrange pages',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.reorderPagesDialog(); })
       },
       {
         icon: '🗑',
         name: 'Delete Pages',
         desc: 'Remove individual pages or page ranges safely with Undo.',
+        keywords: 'remove delete drop pages',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.deletePagesDialog(); })
       },
       {
         icon: '📤',
         name: 'Extract Pages',
         desc: 'Export a page range as a standalone PDF and open it in a tab.',
+        keywords: 'extract subset save pages',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.extractPagesDialog(); })
       },
       {
         icon: '🗂',
         name: 'Split PDF',
         desc: 'Split one PDF into multiple files using semicolon page groups.',
+        keywords: 'split separate divide pdf',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.splitDialog(); })
       }
     ]
@@ -286,30 +342,34 @@ export const TOOL_CATEGORIES = [
     id: 'forms',
     title: 'Forms & Sign',
     subtitle: 'Sign documents and fill or flatten interactive AcroForms',
-    accent: '#b4ac54',
+    accent: '#C8B96B',
     tools: [
       {
         icon: '✍',
         name: 'Create Signature',
         desc: 'Draw with a pen, type in script/serif, or upload a signature image.',
+        keywords: 'sign signature esign draw initials',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('forms'); A.createSignatureDialog(); })
       },
       {
         icon: '📝',
         name: 'Fill Form Fields',
-        desc: 'Fill text fields, checkboxes, and dropdowns with live page updates.',
+        desc: 'Fill text fields, checkboxes, and dropdowns with live updates.',
+        keywords: 'acroform form fill inputs checkbox',
         run: () => openWithSidePanel('forms', 'fields')
       },
       {
         icon: '↺',
         name: 'Reset Form',
         desc: 'Clear all entered values across every form field in the document.',
+        keywords: 'clear reset form fields',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('forms'); A.resetFormDialog(); })
       },
       {
         icon: '🔒',
         name: 'Flatten Form',
         desc: 'Lock interactive form values permanently into static PDF content.',
+        keywords: 'flatten lock readonly form',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('forms'); A.flattenFormAction(); })
       }
     ]
@@ -317,46 +377,97 @@ export const TOOL_CATEGORIES = [
   {
     id: 'convert',
     title: 'Convert & Export',
-    subtitle: 'Export Word documents, text, high-resolution images, and PDFs',
-    accent: '#e4bd9d',
+    subtitle: 'Convert Word, images, text, and high-resolution PDF pages',
+    accent: '#D8C98A',
     tools: [
       {
         icon: '📘',
         name: 'PDF to Word (.docx)',
-        desc: 'Convert PDF pages into editable Microsoft Word (.docx) or layout pages.',
+        desc: 'Convert PDF pages into editable Microsoft Word (.docx) files.',
+        keywords: 'pdf to word docx export convert',
         run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.pdfToWordDialog(); })
       },
       {
         icon: '📝',
         name: 'Word to PDF (.docx)',
-        desc: 'Convert .docx documents into PDFs with tables, headings, and styling.',
+        desc: 'Convert .docx documents into PDFs with tables and styling.',
+        keywords: 'word to pdf docx import convert',
         run: () => A.wordToPdfDialog()
-      },
-      {
-        icon: '📃',
-        name: 'Export Text (.txt)',
-        desc: 'Extract readable text from every page into a plain-text file.',
-        run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.exportText(); })
       },
       {
         icon: '🖼',
         name: 'PDF to Image',
         desc: 'Convert PDF pages into PNG, JPG, or WebP images or download as ZIP.',
+        keywords: 'pdf to image png jpg webp zip export',
         run: () => A.pdfToImageDialog()
+      },
+      {
+        icon: '📃',
+        name: 'Export Text (.txt)',
+        desc: 'Extract readable text from every page into a plain-text file.',
+        keywords: 'txt text extract copy export',
+        run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.exportText(); })
       },
       {
         icon: '💾',
         name: 'Save PDF',
         desc: 'Download the edited PDF while keeping annotations editable.',
+        keywords: 'download export save file',
         run: () => pickPdfAndRun(() => A.saveDocument())
       },
       {
         icon: '📥',
         name: 'Save As PDF',
         desc: 'Save with a custom file name and choose whether to bake annotations.',
+        keywords: 'save as copy export flatten',
         run: () => pickPdfAndRun(() => A.saveAsDialog())
       }
     ]
+  }
+];
+
+const QUICK_ACCESS_ITEMS = [
+  {
+    icon: '📂',
+    title: 'Open PDF',
+    desc: 'Load local file',
+    accent: '#C8B96B',
+    run: () => document.getElementById('file-input')?.click()
+  },
+  {
+    icon: '🧩',
+    title: 'Merge PDFs',
+    desc: 'Combine documents',
+    accent: '#9C9674',
+    run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.mergeDialog(); })
+  },
+  {
+    icon: '📘',
+    title: 'PDF to Word',
+    desc: 'Editable .docx',
+    accent: '#D8C98A',
+    run: () => pickPdfAndRun(() => { A.activateRibbonTab('convert'); A.pdfToWordDialog(); })
+  },
+  {
+    icon: '🖼',
+    title: 'PDF to Image',
+    desc: 'PNG, JPG & WebP',
+    accent: '#C8B96B',
+    run: () => A.pdfToImageDialog()
+  },
+  {
+    icon: '✍',
+    title: 'Sign PDF',
+    desc: 'Draw or type sign',
+    accent: '#D8C98A',
+    run: () => pickPdfAndRun(() => { A.activateRibbonTab('forms'); A.createSignatureDialog(); })
+  },
+  {
+    icon: '🗂',
+    title: 'Organize Pages',
+    desc: 'Split & reorder',
+    accent: '#777653',
+    run: () => pickPdfAndRun(() => { A.activateRibbonTab('organize'); A.splitDialog(); })
   }
 ];
 
@@ -370,24 +481,49 @@ const SHORT_CAT_LABELS = {
   convert: 'Convert'
 };
 
-function renderMobileDocsList({ limit = null, emptyMessage = 'No open PDFs yet. Open a file or create a blank PDF.' } = {}) {
+function renderRecentDocsRows({ limit = null } = {}) {
+  const docs = limit ? state.docs.slice(0, limit) : state.docs;
+  if (!docs.length) return null;
+
+  return el('div', { class: 'lg-recent-list' }, docs.map(doc => {
+    const openedLabel = formatOpenedTime(sessionOpenedAt.get(doc.id));
+    const metaText = `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${Math.max(1, Math.round(doc.fileSize / 1024))} KB · ${openedLabel}`;
+    return el('div', {
+      class: `lg-doc-row ${doc.id === state.activeDocId ? 'active' : ''}`
+    }, [
+      el('div', { class: 'lg-doc-badge', text: 'PDF' }),
+      el('div', { class: 'lg-doc-meta' }, [
+        el('strong', { text: `${doc.fileName}${doc.isDirty ? ' •' : ''}` }),
+        el('span', { text: metaText })
+      ]),
+      el('div', { class: 'lg-doc-actions' }, [
+        GlassButton({
+          label: 'Open',
+          size: 'sm',
+          variant: doc.id === state.activeDocId ? 'primary' : 'default',
+          onClick: () => A.switchDocTab(doc.id)
+        }),
+        el('button', {
+          type: 'button',
+          class: 'icon-btn lg-doc-remove',
+          title: `Remove ${doc.fileName} from session`,
+          'aria-label': `Remove ${doc.fileName} from session`,
+          text: '✕',
+          onclick: () => A.closeDocTab(doc.id)
+        })
+      ])
+    ]);
+  }));
+}
+
+function renderMobileDocsList({ limit = null, emptyMessage = 'No documents open in this session yet.' } = {}) {
   const docs = limit ? state.docs.slice(0, limit) : state.docs;
   if (!docs.length) {
     return el('div', { class: 'mobile-docs-empty' }, [
       el('p', { class: 'modal-note', text: emptyMessage }),
       el('div', { class: 'mobile-docs-empty-actions' }, [
-        el('button', {
-          type: 'button',
-          class: 'btn small primary',
-          text: 'Open PDF',
-          onclick: () => document.getElementById('file-input')?.click()
-        }),
-        el('button', {
-          type: 'button',
-          class: 'btn small',
-          text: 'Create Blank PDF',
-          onclick: () => A.newBlankPdfDialog()
-        })
+        GlassButton({ label: 'Open PDF', size: 'sm', variant: 'primary', onClick: () => document.getElementById('file-input')?.click() }),
+        GlassButton({ label: 'Create Blank PDF', size: 'sm', onClick: () => A.newBlankPdfDialog() })
       ])
     ]);
   }
@@ -410,14 +546,14 @@ function renderMobileDocsList({ limit = null, emptyMessage = 'No open PDFs yet. 
         el('div', { class: 'mobile-doc-meta', text: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${Math.max(1, Math.round(doc.fileSize / 1024))} KB` }),
         el('div', {
           class: 'mobile-doc-status',
-          text: doc.isDirty ? 'Unsaved edits' : (doc.id === state.activeDocId ? 'Active document' : 'Ready')
+          text: doc.isDirty ? 'Unsaved edits' : formatOpenedTime(sessionOpenedAt.get(doc.id))
         })
       ]),
       el('button', {
         type: 'button',
         class: 'icon-btn mobile-doc-close',
-        title: `Close ${doc.fileName}`,
-        'aria-label': `Close ${doc.fileName}`,
+        title: `Remove ${doc.fileName}`,
+        'aria-label': `Remove ${doc.fileName}`,
         text: '×',
         onclick: e => { e.stopPropagation(); A.closeDocTab(doc.id); }
       })
@@ -425,55 +561,64 @@ function renderMobileDocsList({ limit = null, emptyMessage = 'No open PDFs yet. 
   ));
 }
 
-function renderMobileToolCard(tool, accent) {
-  return el('button', {
-    type: 'button',
-    class: 'tool-card mobile-tool-card',
-    onclick: () => tool.run()
-  }, [
-    el('span', {
-      class: 'tool-card-icon',
-      style: { borderColor: `${accent}55`, background: `${accent}22` },
-      text: tool.icon
-    }),
-    el('span', { class: 'tool-card-body' }, [
-      el('strong', { text: tool.name }),
-      el('span', { class: 'tool-card-desc', text: tool.desc })
-    ])
-  ]);
+function handleSearchKeyNav(e, containerEl) {
+  const cards = [...(containerEl?.querySelectorAll('.tool-card') || [])];
+  if (!cards.length) return;
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    cards[0].focus();
+  } else if (e.key === 'Enter' && searchTerm.trim()) {
+    e.preventDefault();
+    cards[0].click();
+  }
+}
+
+function wireGridArrowKeys(hostEl, searchInput) {
+  hostEl?.addEventListener('keydown', e => {
+    const card = e.target.closest('.tool-card');
+    if (!card) return;
+    const cards = [...hostEl.querySelectorAll('.tool-card')];
+    const idx = cards.indexOf(card);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      cards[Math.min(cards.length - 1, idx + 1)]?.focus();
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      if (idx === 0) searchInput?.focus();
+      else cards[Math.max(0, idx - 1)]?.focus();
+    }
+  });
 }
 
 function renderMobileHome(container) {
   const shell = el('div', { class: 'mobile-shell' });
 
-  const renderSearchBar = (placeholder = 'Search PDFs, tools, or OCR text…') => {
-    const input = el('input', {
-      id: 'mobile-home-search',
-      class: 'mobile-search-input',
-      type: 'search',
-      autocomplete: 'off',
-      'aria-label': 'Search tools or open documents',
-      placeholder,
-      value: searchTerm
+  const makeMobileSearch = (placeholder = 'Search tools, features, or OCR…') => {
+    const ocrBtn = el('button', {
+      type: 'button',
+      class: 'icon-btn mobile-ocr-shortcut',
+      title: 'Image Text Editor (OCR)',
+      'aria-label': 'Open Image Text Editor OCR',
+      text: '🔤',
+      onclick: () => A.imageTextEditorDialog()
     });
-    const bar = el('div', { class: 'mobile-search-bar' }, [
-      el('span', { class: 'mobile-search-icon', 'aria-hidden': 'true', text: '🔍' }),
-      input,
-      el('button', {
-        type: 'button',
-        class: 'icon-btn mobile-ocr-shortcut',
-        title: 'Image Text Editor (OCR)',
-        'aria-label': 'Open Image Text Editor OCR',
-        text: '🔤',
-        onclick: () => A.imageTextEditorDialog()
-      })
-    ]);
-    return { bar, input };
+    return GlassSearch({
+      id: 'mobile-home-search',
+      value: searchTerm,
+      placeholder,
+      shortcutHint: '',
+      trailingAction: ocrBtn
+    });
   };
 
   if (mobileSection === 'home') {
-    const { bar, input } = renderSearchBar();
-    shell.appendChild(bar);
+    shell.appendChild(el('div', { class: 'mobile-intro-line' }, [
+      el('h1', { class: 'mobile-intro-title', text: 'Your documents, simplified.' }),
+      el('p', { class: 'mobile-intro-sub', text: 'Create, edit, organize, and convert PDFs locally.' })
+    ]));
+
+    const search = makeMobileSearch();
+    shell.appendChild(search.root);
 
     const quickGrid = el('section', { class: 'mobile-quick-grid', 'aria-label': 'Quick actions' }, [
       el('button', {
@@ -482,7 +627,7 @@ function renderMobileHome(container) {
         onclick: () => A.pdfToImageDialog()
       }, [
         el('div', { class: 'mobile-quick-top' }, [
-          el('span', { class: 'mobile-quick-icon primary', text: '📸' }),
+          el('span', { class: 'mobile-quick-icon primary', text: '🖼' }),
           el('span', { class: 'mobile-quick-arrow', text: '→' })
         ]),
         el('strong', { text: 'PDF to Image' }),
@@ -494,7 +639,7 @@ function renderMobileHome(container) {
         onclick: () => A.imageToPdfDialog()
       }, [
         el('div', { class: 'mobile-quick-top' }, [
-          el('span', { class: 'mobile-quick-icon', text: '🖼' }),
+          el('span', { class: 'mobile-quick-icon', text: '📸' }),
           el('span', { class: 'mobile-quick-arrow', text: '→' })
         ]),
         el('strong', { text: 'Image to PDF' }),
@@ -510,7 +655,7 @@ function renderMobileHome(container) {
           el('span', { class: 'mobile-quick-arrow', text: '→' })
         ]),
         el('strong', { text: 'Word to PDF' }),
-        el('small', { text: 'Instant convert' })
+        el('small', { text: 'Instant .docx convert' })
       ]),
       el('button', {
         type: 'button',
@@ -546,7 +691,7 @@ function renderMobileHome(container) {
     const filteredHost = el('div', { class: 'mobile-filtered-tools' });
     const docsSection = el('section', { class: 'mobile-docs-section' }, [
       el('div', { class: 'mobile-section-head' }, [
-        el('h2', { text: 'Open Documents' }),
+        el('h2', { text: 'Recently Opened' }),
         el('button', {
           type: 'button',
           class: 'mobile-see-all',
@@ -568,21 +713,22 @@ function renderMobileHome(container) {
       }
       docsSection.classList.add('hidden');
       filteredHost.classList.remove('hidden');
-      renderSectionsGrid(filteredHost, { compact: true });
+      renderSectionsGrid(filteredHost, { compact: true, showCategoryOnCards: Boolean(q) });
     };
 
-    input.addEventListener('input', () => {
-      searchTerm = input.value;
+    search.input.addEventListener('input', () => {
+      searchTerm = search.input.value;
       updateFiltered();
     });
+    search.input.addEventListener('keydown', e => handleSearchKeyNav(e, filteredHost));
+    wireGridArrowKeys(filteredHost, search.input);
 
     shell.append(docsSection, filteredHost);
     if (activeCategory === 'all' && !searchTerm.trim()) {
-      shell.appendChild(el('button', {
-        type: 'button',
-        class: 'btn mobile-all-tools-btn',
-        text: 'Browse All Categorized Tools →',
-        onclick: () => emitEvent('mobile-section-request', 'tools')
+      shell.appendChild(GlassButton({
+        label: 'Browse All 7 Tool Categories →',
+        onClick: () => emitEvent('mobile-section-request', 'tools'),
+        attrs: { class: 'btn mobile-all-tools-btn' }
       }));
     }
     updateFiltered();
@@ -593,12 +739,12 @@ function renderMobileHome(container) {
   if (mobileSection === 'files') {
     shell.appendChild(el('section', { class: 'mobile-docs-section' }, [
       el('div', { class: 'mobile-section-head' }, [
-        el('h2', { text: 'Documents & Files' }),
-        el('button', {
-          type: 'button',
-          class: 'btn small primary',
-          text: '+ Open',
-          onclick: () => document.getElementById('file-input')?.click()
+        el('h2', { text: 'Session Documents' }),
+        GlassButton({
+          label: '+ Open PDF',
+          size: 'sm',
+          variant: 'primary',
+          onClick: () => document.getElementById('file-input')?.click()
         })
       ]),
       renderMobileDocsList()
@@ -606,18 +752,23 @@ function renderMobileHome(container) {
 
     const fileOps = [
       ...TOOL_CATEGORIES[0].tools,
-      TOOL_CATEGORIES[3].tools[6], // Split PDF
-      TOOL_CATEGORIES[5].tools[4], // Save PDF
-      TOOL_CATEGORIES[5].tools[5]  // Save As PDF
+      TOOL_CATEGORIES[4].tools[6],
+      TOOL_CATEGORIES[6].tools[4],
+      TOOL_CATEGORIES[6].tools[5]
     ].filter(Boolean);
 
-    shell.appendChild(el('section', { class: 'home-section mobile-compact-section' }, [
-      el('div', { class: 'home-section-head' }, [
-        el('h2', { text: 'File Actions' }),
-        el('span', { class: 'home-badge', text: `${fileOps.length} tools` })
-      ]),
-      el('div', { class: 'home-grid compact-2col' }, fileOps.map(t => renderMobileToolCard(t, '#b4ac54')))
-    ]));
+    shell.appendChild(GlassPanel({
+      className: 'home-section mobile-compact-section',
+      children: [
+        el('div', { class: 'home-section-head' }, [
+          el('h2', { text: 'File Actions' }),
+          el('span', { class: 'home-badge', text: `${fileOps.length} tools` })
+        ]),
+        el('div', { class: 'home-grid compact-2col' }, fileOps.map(t => GlassCard({
+          icon: t.icon, title: t.name, description: t.desc, accent: '#C8B96B', compact: true, onClick: () => t.run()
+        })))
+      ]
+    }));
     container.appendChild(shell);
     return;
   }
@@ -632,32 +783,37 @@ function renderMobileHome(container) {
       ocrTool
     ].filter(Boolean);
 
-    shell.appendChild(el('section', { class: 'home-section mobile-compact-section' }, [
-      el('div', { class: 'home-section-head' }, [
-        el('div', {}, [
-          el('h2', { text: 'Convert & OCR' }),
-          el('p', { class: 'home-section-sub', text: 'Word (.docx), PDF, scanned text, and images' })
+    shell.appendChild(GlassPanel({
+      className: 'home-section mobile-compact-section',
+      children: [
+        el('div', { class: 'home-section-head' }, [
+          el('div', {}, [
+            el('h2', { text: 'Convert & OCR' }),
+            el('p', { class: 'home-section-sub', text: 'Word (.docx), PDF, images, and scanned text' })
+          ]),
+          el('span', { class: 'home-badge', text: `${convertTools.length} tools` })
         ]),
-        el('span', { class: 'home-badge', text: `${convertTools.length} tools` })
-      ]),
-      el('div', { class: 'home-grid compact-2col' }, convertTools.map(t => renderMobileToolCard(t, '#e4bd9d')))
-    ]));
+        el('div', { class: 'home-grid compact-2col' }, convertTools.map(t => GlassCard({
+          icon: t.icon, title: t.name, description: t.desc, accent: '#D8C98A', compact: true, onClick: () => t.run()
+        })))
+      ]
+    }));
     container.appendChild(shell);
     return;
   }
 
   // mobileSection === 'tools'
   if (state.docs.length) {
-    shell.appendChild(el('button', {
-      type: 'button',
-      class: 'btn primary mobile-resume-btn',
-      text: `Resume ${state.fileName || 'Active PDF'} →`,
-      onclick: () => A.showWorkspace()
+    shell.appendChild(GlassButton({
+      label: `Resume ${state.fileName || 'Active PDF'} →`,
+      variant: 'primary',
+      onClick: () => A.showWorkspace(),
+      attrs: { class: 'btn primary mobile-resume-btn' }
     }));
   }
 
-  const { bar, input } = renderSearchBar('Filter all tools…');
-  shell.appendChild(bar);
+  const search = makeMobileSearch('Search all tools…');
+  shell.appendChild(search.root);
 
   const pills = el('div', { class: 'home-cat-pills mobile-pills', role: 'tablist', 'aria-label': 'Tool categories' }, [
     el('button', {
@@ -676,16 +832,20 @@ function renderMobileHome(container) {
   shell.appendChild(pills);
 
   const sectionsHost = el('div', { class: 'home-sections' });
-  input.addEventListener('input', () => {
-    searchTerm = input.value;
-    renderSectionsGrid(sectionsHost, { compact: true });
+  search.input.addEventListener('input', () => {
+    searchTerm = search.input.value;
+    renderSectionsGrid(sectionsHost, { compact: true, showCategoryOnCards: Boolean(searchTerm.trim()) });
   });
+  search.input.addEventListener('keydown', e => handleSearchKeyNav(e, sectionsHost));
+  wireGridArrowKeys(sectionsHost, search.input);
+
   shell.appendChild(sectionsHost);
-  renderSectionsGrid(sectionsHost, { compact: true });
+  renderSectionsGrid(sectionsHost, { compact: true, showCategoryOnCards: Boolean(searchTerm.trim()) });
   container.appendChild(shell);
 }
 
 export function renderHome() {
+  recordOpenedTimes();
   const container = document.getElementById('home-view');
   if (!container) return;
   container.innerHTML = '';
@@ -695,105 +855,145 @@ export function renderHome() {
     return;
   }
 
-  const hero = el('section', { class: 'home-hero' }, [
-    el('div', { class: 'home-hero-top' }, [
-      el('img', { class: 'home-hero-logo', src: '/logo.png', alt: 'PRO PDF' }),
-      el('div', {}, [
-        el('h1', { class: 'home-title', text: 'PRO PDF' }),
-        el('p', {
-          class: 'home-subtitle',
-          text: 'All your PDF tools, organized by function — view, mark up, edit, organize, sign, and convert locally.'
-        })
-      ])
-    ]),
-    el('div', { class: 'home-hero-actions' }, [
-      el('button', {
-        class: 'btn btn-hero-white large',
-        text: 'Open PDF',
-        onclick: () => document.getElementById('file-input')?.click()
-      }),
-      el('button', {
-        class: 'btn btn-hero-glass large',
-        text: 'Create Blank PDF',
-        onclick: () => A.newBlankPdfDialog()
-      }),
-      el('button', {
-        class: 'btn btn-hero-glass large',
-        text: 'Image to PDF',
-        onclick: () => A.imageToPdfDialog()
-      }),
-      state.docs.length
-        ? el('button', {
-          class: 'btn primary large',
-          text: `Return to ${state.fileName || 'Document'} →`,
-          onclick: () => A.showWorkspace()
-        })
-        : null
-    ])
-  ]);
-  container.appendChild(hero);
-
-  // Open documents resume strip
-  if (state.docs.length) {
-    const strip = el('section', { class: 'home-docs-strip' }, [
-      el('div', { class: 'home-section-head' }, [
-        el('h2', { text: 'Open Documents' }),
-        el('span', { class: 'home-badge', text: `${state.docs.length} open` })
+  // Desktop Homepage: Compact Welcome + Quick Access + Recent Docs + Ctrl+K Search + 7 Categories
+  const welcome = GlassPanel({
+    elevated: true,
+    className: 'home-hero lg-welcome',
+    children: [
+      el('div', { class: 'home-hero-top' }, [
+        el('img', { class: 'home-hero-logo', src: '/logo.png', alt: 'PRO PDF' }),
+        el('div', {}, [
+          el('span', { class: 'lg-eyebrow', text: 'PRO PDF WORKSPACE' }),
+          el('h1', { class: 'home-title', text: 'Your documents, simplified.' }),
+          el('p', {
+            class: 'home-subtitle',
+            text: 'Everything you need to create, edit, organize and manage PDFs in one place.'
+          })
+        ])
       ]),
-      el('div', { class: 'home-docs-row' }, state.docs.map(doc =>
+      el('div', { class: 'home-hero-actions' }, [
+        GlassButton({
+          label: 'Open PDF',
+          variant: 'primary',
+          size: 'lg',
+          onClick: () => document.getElementById('file-input')?.click()
+        }),
+        GlassButton({
+          label: 'Create Blank PDF',
+          size: 'lg',
+          onClick: () => A.newBlankPdfDialog()
+        }),
+        GlassButton({
+          label: 'Image to PDF',
+          size: 'lg',
+          onClick: () => A.imageToPdfDialog()
+        }),
+        state.docs.length
+          ? GlassButton({
+            label: `Resume ${state.fileName || 'Document'} →`,
+            variant: 'accent',
+            size: 'lg',
+            onClick: () => A.showWorkspace()
+          })
+          : null
+      ])
+    ]
+  });
+  container.appendChild(welcome);
+
+  // Quick Access strip (real existing workflows only)
+  const quickAccess = GlassPanel({
+    className: 'lg-quick-access',
+    children: [
+      el('div', { class: 'home-section-head' }, [
+        el('div', {}, [
+          el('h2', { text: 'Quick Access' }),
+          el('p', { class: 'home-section-sub', text: 'Jump straight into common PDF workflows' })
+        ])
+      ]),
+      el('div', { class: 'lg-quick-grid' }, QUICK_ACCESS_ITEMS.map(item =>
         el('button', {
-          class: `home-doc-card ${doc.id === state.activeDocId ? 'active' : ''}`,
-          onclick: () => A.switchDocTab(doc.id)
+          type: 'button',
+          class: 'lg-quick-item',
+          onclick: item.run
         }, [
-          el('span', { class: 'home-doc-icon', text: '📄' }),
-          el('span', { class: 'home-doc-meta' }, [
-            el('strong', { text: `${doc.fileName}${doc.isDirty ? ' •' : ''}` }),
-            el('small', { text: `${doc.numPages} page${doc.numPages === 1 ? '' : 's'} · ${(doc.fileSize / 1024).toFixed(0)} KB` })
+          el('span', { class: 'lg-quick-icon', text: item.icon }),
+          el('span', { class: 'lg-quick-copy' }, [
+            el('strong', { text: item.title }),
+            el('small', { text: item.desc })
           ])
         ])
       ))
-    ]);
-    container.appendChild(strip);
+    ]
+  });
+  container.appendChild(quickAccess);
+
+  // Session Recently Opened Documents (in-memory only for strict privacy)
+  if (state.docs.length) {
+    const recentStrip = GlassPanel({
+      className: 'home-docs-strip',
+      children: [
+        el('div', { class: 'home-section-head' }, [
+          el('div', {}, [
+            el('h2', { text: 'Recently Opened Documents' }),
+            el('p', { class: 'home-section-sub', text: 'Stored only in your current browser session' })
+          ]),
+          el('span', { class: 'home-badge', text: `${state.docs.length} active` })
+        ]),
+        renderRecentDocsRows()
+      ]
+    });
+    container.appendChild(recentStrip);
   }
 
-  // Filter toolbar: category pills + search box
-  const filterInput = el('input', {
-    class: 'home-search',
-    type: 'search',
-    autocomplete: 'off',
-    'aria-label': 'Filter PDF tools',
-    placeholder: 'Filter tools (e.g. watermark, sign, split, crop…)',
-    value: searchTerm
-  });
-  filterInput.addEventListener('input', () => {
-    searchTerm = filterInput.value;
-    renderSectionsGrid(sectionsHost);
+  // Prominent Search & Category Tabs Bar
+  const search = GlassSearch({
+    id: 'home-tool-search',
+    value: searchTerm,
+    placeholder: 'Search tools by name or keyword (e.g. watermark, sign, split, pdf to image)…',
+    shortcutHint: 'Ctrl+K'
   });
 
-  const catPills = el('div', { class: 'home-cat-pills' }, [
+  const catPills = el('div', { class: 'home-cat-pills lg-cat-pills', role: 'tablist', 'aria-label': 'Tool categories' }, [
     el('button', {
       type: 'button',
-      class: `btn small ${activeCategory === 'all' ? 'accent' : ''}`,
+      role: 'tab',
+      class: `btn small ${activeCategory === 'all' ? 'active accent' : ''}`,
       text: 'All Tools',
       onclick: () => { activeCategory = 'all'; renderHome(); }
     }),
     ...TOOL_CATEGORIES.map(cat => el('button', {
       type: 'button',
-      class: `btn small ${activeCategory === cat.id ? 'accent' : ''}`,
+      role: 'tab',
+      class: `btn small ${activeCategory === cat.id ? 'active accent' : ''}`,
       text: cat.title,
       onclick: () => { activeCategory = cat.id; renderHome(); }
     }))
   ]);
 
-  const controls = el('div', { class: 'home-controls' }, [catPills, filterInput]);
+  const controls = GlassPanel({
+    className: 'home-controls lg-controls',
+    children: [search.root, catPills]
+  });
   container.appendChild(controls);
 
   const sectionsHost = el('div', { class: 'home-sections' });
   container.appendChild(sectionsHost);
-  renderSectionsGrid(sectionsHost);
+
+  const tabController = GlassTabNavigation(catPills, { activeSelector: '.active' });
+  tabController.refresh();
+
+  search.input.addEventListener('input', () => {
+    searchTerm = search.input.value;
+    renderSectionsGrid(sectionsHost, { showCategoryOnCards: Boolean(searchTerm.trim()) });
+  });
+  search.input.addEventListener('keydown', e => handleSearchKeyNav(e, sectionsHost));
+  wireGridArrowKeys(sectionsHost, search.input);
+
+  renderSectionsGrid(sectionsHost, { showCategoryOnCards: Boolean(searchTerm.trim()) });
 }
 
-function renderSectionsGrid(host, { compact = false } = {}) {
+function renderSectionsGrid(host, { compact = false, showCategoryOnCards = false } = {}) {
   host.innerHTML = '';
   const needle = searchTerm.trim().toLowerCase();
   let visibleSections = 0;
@@ -804,38 +1004,36 @@ function renderSectionsGrid(host, { compact = false } = {}) {
       ? cat.tools.filter(t =>
         t.name.toLowerCase().includes(needle) ||
         t.desc.toLowerCase().includes(needle) ||
+        (t.keywords || '').toLowerCase().includes(needle) ||
         cat.title.toLowerCase().includes(needle)
       )
       : cat.tools;
     if (!tools.length) continue;
 
     visibleSections++;
-    const section = el('section', { class: `home-section ${compact ? 'mobile-compact-section' : ''}` }, [
-      el('div', { class: 'home-section-head' }, [
-        el('div', {}, [
-          el('h2', { text: cat.title }),
-          compact ? null : el('p', { class: 'home-section-sub', text: cat.subtitle })
+    const section = GlassPanel({
+      className: `home-section ${compact ? 'mobile-compact-section' : ''}`,
+      children: [
+        el('div', { class: 'home-section-head' }, [
+          el('div', {}, [
+            el('h2', { text: cat.title }),
+            compact ? null : el('p', { class: 'home-section-sub', text: cat.subtitle })
+          ]),
+          el('span', { class: 'home-badge', text: `${tools.length} tool${tools.length === 1 ? '' : 's'}` })
         ]),
-        el('span', { class: 'home-badge', text: `${tools.length} tool${tools.length === 1 ? '' : 's'}` })
-      ]),
-      el('div', { class: `home-grid ${compact ? 'compact-2col' : ''}` }, tools.map(tool =>
-        el('button', {
-          type: 'button',
-          class: `tool-card ${compact ? 'mobile-tool-card' : ''}`,
-          onclick: () => tool.run()
-        }, [
-          el('span', {
-            class: 'tool-card-icon',
-            style: { borderColor: `${cat.accent}55`, background: `${cat.accent}22` },
-            text: tool.icon
-          }),
-          el('span', { class: 'tool-card-body' }, [
-            el('strong', { text: tool.name }),
-            el('span', { class: 'tool-card-desc', text: tool.desc })
-          ])
-        ])
-      ))
-    ]);
+        el('div', { class: `home-grid ${compact ? 'compact-2col' : ''}` }, tools.map(tool =>
+          GlassCard({
+            icon: tool.icon,
+            title: tool.name,
+            description: tool.desc,
+            category: showCategoryOnCards ? (SHORT_CAT_LABELS[cat.id] || cat.title) : '',
+            accent: cat.accent,
+            compact,
+            onClick: () => tool.run()
+          })
+        ))
+      ]
+    });
     host.appendChild(section);
   }
 

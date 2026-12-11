@@ -1,10 +1,19 @@
 // Small DOM helpers used across the UI.
 
 let toastTimer = null;
-export function toast(message, ms = 2600) {
+export function toast(message, ms = 2600, variant = '') {
   const node = document.getElementById('toast');
   if (!node) return;
-  node.textContent = message;
+  const text = String(message || '');
+  const inferred = variant || (
+    /fail|error|invalid|could not/i.test(text)
+      ? 'error'
+      : /saved|applied|exported|converted|added|updated|deleted|copied|created|flattened|reset/i.test(text)
+        ? 'success'
+        : 'info'
+  );
+  node.dataset.variant = inferred;
+  node.textContent = text;
   node.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => node.classList.add('hidden'), ms);
@@ -31,8 +40,8 @@ export function el(tag, attrs = {}, children = []) {
 export function openModal({ title, body, confirmLabel = 'OK', cancelLabel = 'Cancel', onConfirm, onCancel, width }) {
   const root = document.getElementById('modal-root');
   root.innerHTML = '';
-  const backdrop = el('div', { class: 'modal-backdrop' });
-  const modal = el('div', { class: 'modal', role: 'dialog', 'aria-modal': 'true' });
+  const backdrop = el('div', { class: 'modal-backdrop lg-modal-backdrop' });
+  const modal = el('div', { class: 'modal lg-modal', role: 'dialog', 'aria-modal': 'true' });
   if (width) {
     modal.dataset.customWidth = 'true';
     modal.style.setProperty('--modal-custom-width', width);

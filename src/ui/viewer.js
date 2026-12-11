@@ -958,5 +958,6 @@ export function deleteAnnotationById(id) {
 
 export function clearSelection() {
   state.selection = null;
+  emitEvent('selection', null);
   refreshOverlays();
 }

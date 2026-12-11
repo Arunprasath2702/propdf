@@ -6,11 +6,16 @@ import {
   updateCurrentPageFromScroll, deleteSelectedAnnotation, hideContextMenu
 } from './ui/viewer.js';
 import {
-  renderSearchResults, renderComments, renderOutline, renderProperties, renderFields
+  renderInspector, renderSearchResults, renderComments, renderOutline, renderProperties, renderFields
 } from './ui/panels.js';
 import { initRibbon, refreshRibbon } from './ui/ribbon.js';
 import { renderHome, setMobileSection, getMobileSection } from './ui/home.js';
 import { toast, el } from './ui/dom.js';
+import { GlassTabNavigation } from './ui/glass.js';
+
+let navTabIndicator = null;
+let rightSideTabIndicator = null;
+let leftSideTabIndicator = null;
 
 const $ = id => document.getElementById(id);
 const isMobileViewport = () => window.matchMedia('(max-width: 1023px)').matches;
@@ -102,6 +107,9 @@ function syncViewVisibility() {
   setMobileNavOpen(false);
   if (isHome) renderHome();
   syncMobileNavChrome();
+  navTabIndicator?.refresh();
+  rightSideTabIndicator?.refresh();
+  leftSideTabIndicator?.refresh();
 }
 
 function renderDocTabs() {
@@ -304,10 +312,13 @@ function wirePanels() {
       parent.querySelectorAll('.side-content').forEach(p => p.classList.add('hidden'));
       const target = $(`${side}-panel`);
       target?.classList.remove('hidden');
+      if (side === 'inspector') renderInspector();
       if (side === 'outline') renderOutline();
       if (side === 'comments') renderComments();
       if (side === 'properties') renderProperties();
       if (side === 'fields') renderFields();
+      rightSideTabIndicator?.refresh();
+      leftSideTabIndicator?.refresh();
     });
   });
 
@@ -351,7 +362,7 @@ function wireEvents() {
     syncViewVisibility();
     renderDocTabs();
   });
-  on('ribbon-refresh', () => { refreshRibbon(); syncMobileNavChrome(); });
+  on('ribbon-refresh', () => { refreshRibbon(); syncMobileNavChrome(); navTabIndicator?.refresh(); });
   on('mobile-section-request', section => {
     setMobileSection(section);
     syncMobileNavChrome();
@@ -365,15 +376,22 @@ function wireEvents() {
     setTool(tool);
     refreshRibbon();
     refreshOverlays();
+    renderInspector();
   });
   on('tool', () => {
     refreshRibbon();
     refreshOverlays();
+    renderInspector();
+  });
+  on('selection', () => {
+    renderInspector();
+    renderComments();
   });
   on('view-mode', () => refreshRibbon());
   on('annotations', () => {
     refreshOverlays();
     renderComments();
+    renderInspector();
     set({ isDirty: true }, 'dirty');
   });
   on('dirty', () => {
@@ -387,6 +405,7 @@ function wireEvents() {
     document.querySelectorAll('.thumb-item').forEach((item, i) => {
       item.classList.toggle('active', i + 1 === state.currentPage);
     });
+    renderInspector();
   });
   on('change', patch => {
     if ('numPages' in patch) $('page-count').textContent = String(state.numPages || 0);
@@ -394,6 +413,7 @@ function wireEvents() {
     $('btn-save').disabled = !state.pdfLibDoc;
     $('btn-save').textContent = state.isDirty ? 'Save •' : 'Save';
     syncMobileNavChrome();
+    renderInspector();
     if ('isDirty' in patch || 'pdfLibDoc' in patch) renderDocTabs();
     if ('zoom' in patch && $('zoom-select')) {
       const value = typeof state.zoom === 'number' ? String(state.zoom) : state.zoom;
@@ -404,8 +424,12 @@ function wireEvents() {
   on('annotations-restored', () => {
     refreshOverlays();
     renderComments();
+    renderInspector();
   });
-  on('tool-color', () => refreshOverlays());
+  on('tool-color', () => {
+    refreshOverlays();
+    renderInspector();
+  });
 }
 
 function wireKeyboard() {
@@ -414,6 +438,20 @@ function wireKeyboard() {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') { e.preventDefault(); $('file-input').click(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); A.saveDocument(); }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p') { e.preventDefault(); A.printDocument(); }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      closeMobileOverlays();
+      if (state.activeView !== 'home') A.showHome();
+      if (isMobileViewport() && getMobileSection() !== 'home' && getMobileSection() !== 'tools') {
+        setMobileSection('home');
+        syncMobileNavChrome();
+      }
+      setTimeout(() => {
+        const target = $('home-tool-search') || $('mobile-home-search');
+        target?.focus();
+        target?.select?.();
+      }, 40);
+    }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
       e.preventDefault();
       if (state.activeView !== 'workspace') A.showWorkspace();
@@ -456,8 +494,12 @@ async function boot() {
   wireEvents();
   wireKeyboard();
   initRibbon();
+  navTabIndicator = GlassTabNavigation($('tabbar'), { activeSelector: '.tab.active' });
+  leftSideTabIndicator = GlassTabNavigation($('left-sidebar')?.querySelector('.side-tabs'), { activeSelector: '.side-tab.active' });
+  rightSideTabIndicator = GlassTabNavigation($('right-sidebar')?.querySelector('.side-tabs'), { activeSelector: '.side-tab.active' });
   renderDocTabs();
   syncViewVisibility();
+  renderInspector();
   await renderDocument();
   setStatus('Ready — open a PDF to begin');
 }
